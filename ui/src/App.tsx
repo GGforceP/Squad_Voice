@@ -10,6 +10,7 @@ import type { Account, Bootstrap, Channel, ChannelGroup, Defaults, DirectoryMemb
 import { VoiceEngine } from './voice';
 import { MicCheck } from './MicCheck';
 import { ChatPanel } from './ChatPanel';
+import type { ChatUpdate } from './ChatPanel';
 import { ColumnDivider, useWorkspaceColumns } from './WorkspaceColumns';
 import { CacheSettings, CacheUsageButton } from './CacheSettings';
 import { Avatar, canModerate, MemberMenu, RoleBadge, RoomRestrictions } from './ChannelControls';
@@ -132,9 +133,26 @@ export function App() {
   useEffect(() => {
     if (!accountId) return;
     let active = true;
+    let chatSynchronized = false;
     let timer = 0;
-    const onUpdate = subscribe('chat.update', () => { setChatReady(true); setChatError(''); });
-    const onOffline = subscribe<string>('chat.offline', error => { setChatReady(false); setChatError(error); });
+    const onUpdate = subscribe<ChatUpdate>('chat.update', change => {
+      setChatReady(true);
+      setChatError('');
+      if (chatSynchronized && !change.reset) {
+        for (const event of change.events ?? []) {
+          if (event.op !== 'message' || !event.id || !event.channelId.startsWith('dm.')) continue;
+          void call<string>('chat.author', { channelId: event.channelId, id: event.id }).then(author => {
+            if (active && author && author !== accountId) engine.notify('private-message');
+          }).catch(() => {});
+        }
+      }
+      chatSynchronized = true;
+    });
+    const onOffline = subscribe<string>('chat.offline', error => {
+      chatSynchronized = false;
+      setChatReady(false);
+      setChatError(error);
+    });
     const onExpired = subscribe('account.expired', () => void logout('登录已失效，请重新登录。'));
     const onClientUpdate = subscribe<UpdateState>('update.state', setUpdateInfo);
     void call('chat.connect').catch(() => {});
@@ -154,7 +172,7 @@ export function App() {
       window.clearTimeout(timer);
       onUpdate(); onOffline(); onExpired(); onClientUpdate();
     };
-  }, [accountId]);
+  }, [accountId, engine]);
 
   useEffect(() => {
     if (!workspace) return;

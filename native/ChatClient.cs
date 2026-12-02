@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
@@ -101,6 +102,22 @@ namespace SquadVoice {
                 cache.Put(scope, id, page);
                 return page;
             });
+        }
+
+        public async Task<string> Author(Dictionary<string, object> args) {
+            CheckReady();
+            var channel = Channel(args);
+            var id = ChatCache.Number(Json.Value(args, "id"));
+            if (!channel.StartsWith("dm.", StringComparison.Ordinal) || id <= 0 || id == Int64.MaxValue) return "";
+            var page = await api.Feature("chat/history", new { channelId = channel, before = id + 1, limit = 1 }, watcher.Token);
+            var messages = Json.Value(page, "messages") as IEnumerable;
+            if (messages != null) {
+                foreach (var value in messages) {
+                    var message = Json.Object(value);
+                    if (ChatCache.Number(Json.Value(message, "id")) == id) return Json.Text(message, "authorId", 64);
+                }
+            }
+            return "";
         }
 
         public async Task<object> Image(Dictionary<string, object> args) {

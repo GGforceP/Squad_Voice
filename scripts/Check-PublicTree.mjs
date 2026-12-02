@@ -21,15 +21,18 @@ function git(args, encoding = 'utf8') {
 
 const runtimePath = /(?:^|\/)(?:\.git|\.cache|\.deps|node_modules|vendor|config|Client-Installer|Data|dist(?:-qa)?|artifacts|build|tmp)(?:\/|$)/i;
 const runtimeFile = /(?:^|\/)(?:\.env(?!\.example$)[^/]*|state\.json|keys\.json|geo\.json|update-key\.json|release\.json|id_(?:rsa|ed25519)(?:\.pub)?|known_hosts)$/i;
-const binaryFile = /\.(?:pem|key|crt|cer|pfx|p12|dpapi|db|sqlite\w*|log|exe|dll|zip|gz|tar|nupkg|p7s)$/i;
-// Keep the hashes of reviewed screenshots that remain in public history.
-const reviewedReadmeImages = new Map([
+const binaryFile = /\.(?:pem|key|crt|cer|pfx|p12|dpapi|db|sqlite\w*|log|exe|dll|zip|gz|tar|nupkg|p7s|ogg|mp3|wav)$/i;
+// Keep hashes for the reviewed media included in public history.
+const reviewedAssets = new Map([
   ['assets/readme/01-login.png', ['9fa0a725a64b44a9da829c9600e5eb626ba7ad8ae9250afbec1d5b042b39836f']],
   ['assets/readme/02-channel-preview.png', ['e341b706fd9b06ccd3eb627e2cd861c5ed2cf9255daa4a87ea491b0e8530a1d4']],
   ['assets/readme/03-voice-chat.png', ['9c6e8b3e3248ec6d82da09c53c209cc1af316c18d447e467690a521dc8b478ad']],
   ['assets/readme/04-audio-settings.png', ['74a29ba70c877a95c1e72bbb22dee338bf761f933d383d57f8da96c725edbc79']],
   ['assets/readme/05-cache.png', ['a15b367cb9fc9e0b320485282ce68fb6309b0f745f17055bc275b792ede2e8a5']],
   ['assets/readme/06-update.png', ['949d7602ec0cd0b38941c6940d7aaabd0316376ec4e96df1ae8149844e845245']],
+  ['ui/public/audio/private-message.ogg', ['ca83240a903c89f7dddae31a3658da91a6c28156227cac2f3e31e939c093721b']],
+  ['ui/public/audio/voice-join.ogg', ['ad3659ca7de43398b950bbfd2dac461a69617b0307346b49446c85d5314a5b81']],
+  ['ui/public/audio/voice-leave.ogg', ['382b81bdaf655ea83af02021c31a0eb60620ba50ed676ef0ad3f7131d9af36df']],
 ]);
 const contentRules = [
   [/-----BEGIN (?:[A-Z]+ )*(?:PRIVATE KEY|CERTIFICATE)-----/i, 'private key or certificate material'],
@@ -62,17 +65,17 @@ function inspectContent(path, content) {
 function inspectPath(path) {
   if (seenPaths.has(path)) return;
   seenPaths.add(path);
-  if (runtimePath.test(path) || runtimeFile.test(path) || binaryFile.test(path)) failures.push([path, 'deployment data or build output']);
+  if (runtimePath.test(path) || runtimeFile.test(path) || (binaryFile.test(path) && !reviewedAssets.has(path))) failures.push([path, 'deployment data or build output']);
 }
 
 function inspectFile(path, contents) {
-  const reviewedHashes = reviewedReadmeImages.get(path);
+  const reviewedHashes = reviewedAssets.get(path);
   if (!reviewedHashes) {
     inspectContent(path, contents.toString('utf8'));
     return;
   }
   const hash = createHash('sha256').update(contents).digest('hex');
-  if (!reviewedHashes.includes(hash)) failures.push([path, 'README screenshot differs from the reviewed image']);
+  if (!reviewedHashes.includes(hash)) failures.push([path, 'media differs from the reviewed asset']);
 }
 
 function inspect(entries) {

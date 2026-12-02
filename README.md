@@ -34,7 +34,7 @@ Squad Voice 源码采用 MIT 许可证。你可以把服务端部署在自己的
 
 ### 已实现的功能
 
-#### 客户端 · v0.6.1
+#### 客户端 · v0.6.2
 
 1. 七档麦克风发送码率，默认 64 kbps。支持全局按住说话和单独调节队友音量。
 2. 跟随 Windows 默认麦克风与扬声器，麦克风提示随设备可用性刷新。支持麦克风试听、本地 RNNoise 增强降噪、回声消除和自动增益。
@@ -267,6 +267,11 @@ docker compose -f compose.yaml -f compose.build.yaml --profile public build
 镜像构建成功后，使用本地镜像执行前面的初始化、启动和账号分配步骤。[完整 Docker 部署文档](server/README.md) · [客户端接口约定](SERVER-CONTRACT.md) · [Dockerfile](server/Dockerfile)
 
 ## 📝 更新日志
+
+### 0.6.2 · Windows 客户端
+
+- 收到私信，以及其他成员加入或离开自己所在的语音频道时，播放不同的提示音。
+- 裁去三段提示音的首尾空白，并将响度对齐到私信提示音。
 
 ### 0.6.1 · Windows 客户端
 
