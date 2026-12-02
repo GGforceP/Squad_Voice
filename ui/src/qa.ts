@@ -555,9 +555,11 @@ async function run(input: Input) {
       stage = 'close to tray and restore';
       const hidden = await call<{ hidden: boolean; trayVisible: boolean }>('qa.close-to-tray');
       if (!hidden.hidden || !hidden.trayVisible) throw new Error('window did not move to the tray');
-      const restored = await call<{ visible: boolean }>('qa.restore');
-      if (!restored.visible || !get('workspace')) throw new Error('tray restore failed');
-      await call('qa.report', { ok: true, microphoneSample: true, closeToTray: true, trayRestore: true });
+      const restored = await call<{ visible: boolean; minimized: boolean }>('qa.open-again');
+      if (!restored.visible || restored.minimized || !get('workspace')) throw new Error('second launch did not restore the tray window');
+      const unminimized = await call<{ visible: boolean; minimized: boolean }>('qa.open-again', { minimize: true });
+      if (!unminimized.visible || unminimized.minimized || !get('workspace')) throw new Error('second launch did not unminimize the window');
+      await call('qa.report', { ok: true, microphoneSample: true, closeToTray: true, trayRestore: true, repeatedLaunchRestoresWindow: true });
       await call('qa.exit');
       return;
     }

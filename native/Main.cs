@@ -23,7 +23,8 @@ namespace SquadVoice {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             try {
-                var window = new MainWindow();
+                var window = MainWindow.Open();
+                if (window == null) return;
                 Application.Run(window);
                 if (window.UpdateRequested != null)
                     window.UpdateRequested.Start(AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar), window.RestartRequested);
@@ -33,7 +34,7 @@ namespace SquadVoice {
                 });
             }
             catch (IOException) {
-                MessageBox.Show("无法打开 Squad Voice 的数据目录。请检查安装目录和 Windows 文档是否可写，或从托盘恢复已运行的程序。", "Squad Voice", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("无法打开 Squad Voice 的数据目录。请检查安装目录和 Windows 文档是否可写。", "Squad Voice", MessageBoxButtons.OK, MessageBoxIcon.Error);
             } catch (UnauthorizedAccessException) {
                 MessageBox.Show("请确认 Squad Voice 的安装目录和 Windows 文档目录可以写入。", "Squad Voice", MessageBoxButtons.OK, MessageBoxIcon.Error);
             } catch (FriendlyError failure) {
@@ -48,7 +49,7 @@ namespace SquadVoice {
         private const string AppVersion = ReleaseBuild.Version;
         private const string AppOrigin = "https://app.squadvoice.invalid";
         private const int HotkeyId = 5148;
-        private readonly bool lab = false;
+        private readonly bool lab;
 #if QA
         private readonly string labInput;
 #endif
@@ -59,7 +60,7 @@ namespace SquadVoice {
         private readonly ChatCache cache;
         private readonly ChatClient chat;
         private readonly ClientUpdater updates;
-        private readonly FileStream directoryLock;
+        private readonly WindowActivation activation;
         private readonly NotifyIcon tray;
         private readonly ContextMenuStrip trayMenu;
         private readonly Icon appIcon;
@@ -73,10 +74,10 @@ namespace SquadVoice {
         private Keys registered = Keys.None;
         private bool held;
 
-        public MainWindow() {
+        public static MainWindow Open() {
+            string labInput = null;
 #if QA
             labInput = Environment.GetEnvironmentVariable("SQUADVOICE_QA_INPUT");
-            lab = !String.IsNullOrEmpty(labInput);
 #endif
             var installDirectory = Path.GetDirectoryName(Application.ExecutablePath);
             var dataDirectory = Path.Combine(installDirectory, "Data");
@@ -84,28 +85,41 @@ namespace SquadVoice {
             var settingsDirectory = String.IsNullOrEmpty(documents) ? null : Path.Combine(documents, "Squad Voice");
 #if QA
             var overrideDir = Environment.GetEnvironmentVariable("SQUADVOICE_DATA_DIR");
-            if (lab && !String.IsNullOrWhiteSpace(overrideDir)) {
+            if (!String.IsNullOrEmpty(labInput) && !String.IsNullOrWhiteSpace(overrideDir)) {
                 dataDirectory = overrideDir;
                 settingsDirectory = Path.Combine(overrideDir, "Public");
             }
 #endif
-            if (String.IsNullOrEmpty(settingsDirectory)) throw new IOException("Windows Documents unavailable");
-            store = new ProfileStore(dataDirectory);
-            publicSettings = new PublicSettings(settingsDirectory);
-            directoryLock = store.LockDirectory();
+            var store = new ProfileStore(dataDirectory);
+            var activation = new WindowActivation(store.DirectoryPath);
+            var directoryLock = activation.LockOrActivate(store);
+            if (directoryLock == null) return null;
             try {
-                var migrationMarker = Path.Combine(dataDirectory, "migrate-legacy");
-                bool upgrade = !lab && File.Exists(migrationMarker);
-                var startup = upgrade
-                    ? store.MigrateFrom(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SquadVoice"), false)
-                    : store.Load(lab);
-                preferences = publicSettings.LoadPreferences(startup.preferences);
-                publicSettings.RecordInstallation(installDirectory, AppVersion);
-                if (upgrade) File.Delete(migrationMarker);
+                if (String.IsNullOrEmpty(settingsDirectory)) throw new IOException("Windows Documents unavailable");
+                return new MainWindow(installDirectory, settingsDirectory, store, activation, directoryLock, labInput);
             } catch {
                 directoryLock.Dispose();
                 throw;
             }
+        }
+
+        private MainWindow(string installDirectory, string settingsDirectory, ProfileStore store, WindowActivation activation, FileStream directoryLock, string labInput) {
+            this.store = store;
+            this.activation = activation;
+            lab = !String.IsNullOrEmpty(labInput);
+#if QA
+            this.labInput = labInput;
+#endif
+            var dataDirectory = store.DirectoryPath;
+            publicSettings = new PublicSettings(settingsDirectory);
+            var migrationMarker = Path.Combine(dataDirectory, "migrate-legacy");
+            bool upgrade = !lab && File.Exists(migrationMarker);
+            var startup = upgrade
+                ? store.MigrateFrom(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SquadVoice"), false)
+                : store.Load(lab);
+            preferences = publicSettings.LoadPreferences(startup.preferences);
+            publicSettings.RecordInstallation(installDirectory, AppVersion);
+            if (upgrade) File.Delete(migrationMarker);
             api = new ApiClient(lab);
             cache = new ChatCache(dataDirectory, settingsDirectory);
             chat = new ChatClient(api, cache, SendEvent);
@@ -116,7 +130,7 @@ namespace SquadVoice {
                 var mode = Json.Text(input, "mode", 20);
                 if (File.Exists(Path.Combine(installDirectory, "app", "qa-update-installed.txt"))) {
                     input["mode"] = "update-reopened";
-                    labInput = Json.Serializer().Serialize(input);
+                    this.labInput = Json.Serializer().Serialize(input);
                 } else if (mode == "optional-update" || mode == "forced-update" || mode == "immediate-update" || mode == "required-exit")
                     updateVersion = "0.0.0";
             }
@@ -208,6 +222,7 @@ namespace SquadVoice {
 
         protected override void OnHandleCreated(EventArgs e) {
             base.OnHandleCreated(e);
+            if (activation != null) activation.Register(Handle);
             const int immersiveDarkMode = 20;
             const int legacyImmersiveDarkMode = 19;
             const uint invalidate = 0x0001, updateNow = 0x0100, frame = 0x0400;
@@ -215,6 +230,11 @@ namespace SquadVoice {
             if (DwmSetWindowAttribute(Handle, immersiveDarkMode, ref dark, sizeof(int)) < 0)
                 DwmSetWindowAttribute(Handle, legacyImmersiveDarkMode, ref dark, sizeof(int));
             RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, invalidate | updateNow | frame);
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e) {
+            if (activation != null && IsHandleCreated) activation.Unregister(Handle);
+            base.OnHandleDestroyed(e);
         }
 
         private async Task Initialize() {
@@ -417,10 +437,10 @@ namespace SquadVoice {
                     if (!lab) break;
                     Close();
                     return new { hidden = !Visible, trayVisible = tray.Visible };
-                case "qa.restore":
+                case "qa.open-again":
                     if (!lab) break;
-                    RestoreFromTray();
-                    return new { visible = Visible };
+                    if (Json.Bool(args, "minimize")) WindowState = FormWindowState.Minimized;
+                    return await OpenAgainForLab();
                 case "qa.exit":
                     if (!lab) break;
                     BeginInvoke(new Action(async () => await Quit()));
@@ -623,6 +643,10 @@ namespace SquadVoice {
         }
 
         protected override void WndProc(ref Message m) {
+            if (activation != null && activation.IsActivationMessage(m.Msg)) {
+                RestoreFromTray();
+                return;
+            }
             if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyId && registered != Keys.None) {
                 if (!held && (GetAsyncKeyState((int)registered) & 0x8000) != 0) {
                     held = true;
@@ -634,6 +658,21 @@ namespace SquadVoice {
         }
 
 #if QA
+        private async Task<object> OpenAgainForLab() {
+            using (var duplicate = Process.Start(new ProcessStartInfo {
+                FileName = Application.ExecutablePath, WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory,
+                UseShellExecute = false
+            })) {
+                if (!await Task.Run(() => duplicate.WaitForExit(7000))) {
+                    if (!duplicate.HasExited) duplicate.Kill();
+                    throw new InvalidOperationException("Second launch did not exit.");
+                }
+                for (int i = 0; i < 20 && (!Visible || WindowState == FormWindowState.Minimized); i++)
+                    await Task.Delay(50);
+                return new { visible = Visible, minimized = WindowState == FormWindowState.Minimized };
+            }
+        }
+
         private void WriteLabResult(object result) {
             Directory.CreateDirectory(store.DirectoryPath);
             var output = Path.Combine(store.DirectoryPath, "qa-result.json");
