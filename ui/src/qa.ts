@@ -1,6 +1,7 @@
 import { call, NativeError, subscribe } from './native';
 import type { Workspace } from './native';
 import { prepareChatImage } from './imageUpload';
+import { notificationPlaysForLab } from './notifications';
 
 type UpdateMode = 'optional-update' | 'forced-update' | 'immediate-update' | 'required-exit' | 'update-reopened';
 type Input = { number: number; mode: 'normal' | 'full' | 'config' | 'persist' | 'resume' | 'signed-out' | UpdateMode; endpoint: string; username: string; password: string; expectMusic: boolean; accountEndpoints?: boolean; releaseVersion: string };
@@ -352,6 +353,9 @@ async function privateChatQA(number: number) {
   fill('chat-text', number === 1 ? '私信实装验证' : '私信已收到');
   await click('chat-send');
   await until(() => get('chat-history')?.textContent?.includes('私信已收到'));
+  await until(() => notificationPlaysForLab('private-message') > 0);
+  if (notificationPlaysForLab('private-message') !== 1)
+    throw new Error('each client should hear only its incoming private message');
   if (number === 1) await capture('direct-message.png');
   await click('group-default');
   await until(() => get('workspace-caption')?.textContent?.includes('开黑大厅') && get('chat-history') &&
@@ -685,10 +689,29 @@ async function run(input: Input) {
     if (input.accountEndpoints && input.number <= 2) {
       stage = 'chat history image and deletion';
       await chatQA(input.number);
+      if (notificationPlaysForLab('private-message') !== 0)
+        throw new Error('channel messages triggered a private message sound');
       stage = 'private conversations';
       await privateChatQA(input.number);
+      const joins = notificationPlaysForLab('voice-join');
+      const departures = notificationPlaysForLab('voice-leave');
       stage = 'member role and moderation controls';
       await moderateQA(input.number);
+      stage = 'participant notification sounds';
+      if (input.number === 2) {
+        await click('leave');
+        await until(async () => (await stats()).status === 'idle');
+        await delay(900);
+        await click('join');
+        await until(async () => (await stats()).users === 5);
+        if (notificationPlaysForLab('voice-join') !== joins || notificationPlaysForLab('voice-leave') !== departures)
+          throw new Error('local voice disconnect or reconnect triggered a peer sound');
+      } else {
+        await until(() => notificationPlaysForLab('voice-leave') > departures);
+        await until(() => notificationPlaysForLab('voice-join') > joins);
+        if (notificationPlaysForLab('voice-join') !== joins + 1 || notificationPlaysForLab('voice-leave') !== departures + 1)
+          throw new Error('the same participant change played more than once');
+      }
     }
     stage = 'four incoming microphone tracks';
     const microphones = await until(async () => {
@@ -755,7 +778,8 @@ async function run(input: Input) {
       await capture('voice-room.png');
     }
     await call('qa.report', { ok: true, users: 5, mic: true, remoteMicrophones: microphones.length, voicePackets: microphones.map(t => t.packets),
-      remoteMusic, isolation, processing, chatVerified: input.accountEndpoints && input.number <= 2, moderationVerified: input.accountEndpoints && input.number <= 2 });
+      remoteMusic, isolation, processing, chatVerified: input.accountEndpoints && input.number <= 2, moderationVerified: input.accountEndpoints && input.number <= 2,
+      notificationsVerified: input.accountEndpoints && input.number <= 2 });
   } catch (failure) {
     const voiceError = get('voice-notice')?.textContent?.slice(0, 140) ?? '';
     const loginError = get('login-error')?.textContent?.slice(0, 140) ?? '';

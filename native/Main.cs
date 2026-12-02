@@ -222,7 +222,8 @@ namespace SquadVoice {
                 var webData = Path.Combine(store.DirectoryPath, "WebView");
                 Directory.CreateDirectory(webData);
                 var options = new CoreWebView2EnvironmentOptions();
-                if (lab) options.AdditionalBrowserArguments = "--use-fake-device-for-media-stream --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding";
+                options.AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required";
+                if (lab) options.AdditionalBrowserArguments += " --use-fake-device-for-media-stream --disable-background-timer-throttling --disable-renderer-backgrounding";
 #if QA
                 if (lab) {
                     var sample = Environment.GetEnvironmentVariable("SQUADVOICE_QA_AUDIO_FILE");
@@ -235,6 +236,9 @@ namespace SquadVoice {
                 windowOptions.IsInPrivateModeEnabled = false;
                 await view.EnsureCoreWebView2Async(environment, windowOptions);
                 var core = view.CoreWebView2;
+#if QA
+                if (lab) core.IsMuted = true;
+#endif
                 core.SetVirtualHostNameToFolderMapping("app.squadvoice.invalid", Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app"), CoreWebView2HostResourceAccessKind.DenyCors);
                 var settings = core.Settings;
                 settings.AreDevToolsEnabled = false;
@@ -361,6 +365,7 @@ namespace SquadVoice {
                 case "channel.delete": return await api.Feature("channel/delete", new { id = Json.Text(args, "id", 48) }, CancellationToken.None);
                 case "chat.connect": chat.Start(); return null;
                 case "chat.history": return await chat.History(args);
+                case "chat.author": return await chat.Author(args);
                 case "chat.send": return await chat.Send(args);
                 case "chat.image": return await chat.Image(args);
                 case "chat.download": return await SaveChatImage(args);

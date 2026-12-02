@@ -5,6 +5,8 @@ import {
 import { call, initialPreferences, message, subscribe } from './native';
 import type { Channel, MemberRole, Preferences, RoomRules, VoiceTicket } from './native';
 import { MicrophoneNoiseProcessor, microphoneOptions } from './microphone';
+import { playNotification } from './notifications';
+import type { NotificationCue } from './notifications';
 
 setLogLevel(LogLevel.silent);
 
@@ -58,6 +60,7 @@ export class VoiceEngine {
     this.events.forEach(fn => fn(this.state));
   }
   notice(error: string) { this.update({ error }); }
+  notify(cue: NotificationCue) { void playNotification(cue, this.prefs.speakerId); }
   setMicrophoneAvailable(available: boolean) {
     if (this.microphoneAvailable === available) return;
     this.microphoneAvailable = available;
@@ -79,7 +82,21 @@ export class VoiceEngine {
     this.room = room;
     const current = () => this.room === room && this.generation === generation;
     const refresh = () => { if (current()) this.refresh(); };
-    room.on(RoomEvent.ParticipantConnected, refresh).on(RoomEvent.ParticipantDisconnected, refresh)
+    let peers = new Set<string>();
+    const peerChanged = (participant: Participant, joined: boolean) => {
+      if (!current()) return;
+      if (this.state.status === 'connected' && room.state === ConnectionState.Connected) {
+        const known = peers.has(participant.identity);
+        if (joined !== known) {
+          if (joined) peers.add(participant.identity);
+          else peers.delete(participant.identity);
+          this.notify(joined ? 'voice-join' : 'voice-leave');
+        }
+      }
+      refresh();
+    };
+    room.on(RoomEvent.ParticipantConnected, participant => peerChanged(participant, true))
+      .on(RoomEvent.ParticipantDisconnected, participant => peerChanged(participant, false))
       .on(RoomEvent.ActiveSpeakersChanged, refresh).on(RoomEvent.TrackMuted, refresh)
       .on(RoomEvent.TrackUnmuted, refresh).on(RoomEvent.TrackPublished, refresh)
       .on(RoomEvent.TrackUnpublished, refresh).on(RoomEvent.LocalTrackPublished, refresh)
@@ -111,6 +128,7 @@ export class VoiceEngine {
       })
       .on(RoomEvent.Reconnected, () => {
         if (!current()) return;
+        peers = new Set(room.remoteParticipants.keys());
         this.update({ status: 'connected' });
         void this.syncMic();
         refresh();
@@ -138,6 +156,7 @@ export class VoiceEngine {
         throw new Error('语音连接未建立，请检查网络或联系房主。');
       }
       if (!current()) { await room.disconnect(); return; }
+      peers = new Set(room.remoteParticipants.keys());
       this.wantsMic = !this.prefs.pushToTalk && this.micAllowed();
       this.update({ status: 'connected', since: Date.now() });
       void room.startAudio().catch(() => this.update({ playbackBlocked: true }));
