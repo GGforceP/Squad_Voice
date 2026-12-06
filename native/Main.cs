@@ -69,6 +69,7 @@ namespace SquadVoice {
         public bool RestartRequested { get; private set; }
         public UpdateLaunch UpdateRequested { get; private set; }
         private ProcessCapture capture;
+        private Task captureStopped = Task.CompletedTask;
         private int captureGeneration, pendingPcm;
         private readonly System.Windows.Forms.Timer hotkeyRelease = new System.Windows.Forms.Timer { Interval = 25 };
         private Keys registered = Keys.None;
@@ -431,7 +432,10 @@ namespace SquadVoice {
                     var processId = Json.Value(args, "pid");
                     if (!(processId is int) || !ProcessDiscovery.IsSelectable((int)processId)) throw new FriendlyError("所选应用已退出或不能共享，请刷新列表。");
                     return await StartCapture((int)processId);
-                case "accompaniment.stop": StopCapture(); return null;
+                case "accompaniment.stop":
+                    StopCapture();
+                    await captureStopped;
+                    return null;
 #if QA
                 case "qa.close-to-tray":
                     if (!lab) break;
@@ -597,6 +601,8 @@ namespace SquadVoice {
         private async Task<object> StartCapture(int pid) {
             StopCapture();
             var generation = captureGeneration;
+            await captureStopped;
+            if (captureGeneration != generation) throw new FriendlyError("伴奏共享已取消。");
             var newCapture = new ProcessCapture(pid, bytes => {
                 if (Volatile.Read(ref captureGeneration) != generation || IsDisposed || !IsHandleCreated) return;
                 if (Interlocked.Increment(ref pendingPcm) > 5) { Interlocked.Decrement(ref pendingPcm); return; }
@@ -626,7 +632,11 @@ namespace SquadVoice {
 
         private void StopCapture() {
             Interlocked.Increment(ref captureGeneration);
-            if (capture != null) { capture.Dispose(); capture = null; }
+            if (capture != null) {
+                captureStopped = capture.Stopped;
+                capture.Dispose();
+                capture = null;
+            }
         }
 
         private void Post(object message) {

@@ -453,11 +453,11 @@ export class VoiceEngine {
     }
   }
   async stopShare(room = this.room) {
-    ++this.shareEpoch;
+    const epoch = ++this.shareEpoch;
     const old = this.share;
     this.share = null;
     if (old) {
-      void call('accompaniment.stop').catch(() => {});
+      const stopped = call('accompaniment.stop').catch(() => {});
       old.remove();
       if (old.track) {
         old.track.stop();
@@ -466,8 +466,9 @@ export class VoiceEngine {
       old.node.disconnect();
       old.node.port.close();
       await old.context.close().catch(() => {});
+      await stopped;
     }
-    if (this.state.sharing || this.state.musicBusy) this.update({ sharing: null, musicBusy: false });
+    if (epoch === this.shareEpoch && (this.state.sharing || this.state.musicBusy)) this.update({ sharing: null, musicBusy: false });
   }
   private hasRemoteMusic() { return [...this.incoming.values()].some(t => t.music); }
   private resolveShareConflict() {
