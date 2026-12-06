@@ -186,14 +186,23 @@ namespace SquadVoice {
         private readonly Action onEnded;
         private readonly ManualResetEvent stop = new ManualResetEvent(false);
         private readonly TaskCompletionSource<bool> ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<bool> stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Stopped { get { return stopped.Task; } }
 
         public ProcessCapture(int pid, Action<byte[]> onSamples, Action onEnded) {
             this.pid = pid; this.onSamples = onSamples; this.onEnded = onEnded;
         }
         public Task Start() {
-            var worker = new Thread(Capture) { IsBackground = true, Name = "Selected application audio" };
-            worker.SetApartmentState(ApartmentState.MTA);
-            worker.Start();
+            try {
+                var worker = new Thread(Capture) { IsBackground = true, Name = "Selected application audio" };
+                worker.SetApartmentState(ApartmentState.MTA);
+                worker.Start();
+            } catch {
+                stop.Dispose();
+                stopped.TrySetResult(true);
+                throw;
+            }
             return ready.Task;
         }
         public void Dispose() { try { stop.Set(); } catch (ObjectDisposedException) { } }
@@ -202,6 +211,8 @@ namespace SquadVoice {
             IAudioClient audio = null;
             IAudioCaptureClient capture = null;
             Process selected = null;
+            AutoResetEvent signal = null;
+            bool started = false;
             try {
                 if (!Supported) throw new PlatformNotSupportedException();
                 selected = Process.GetProcessById(pid);
@@ -212,7 +223,7 @@ namespace SquadVoice {
                 int hr = ActivateAudioInterfaceAsync(@"VAD\Process_Loopback", ref iid, ref parameters, activation, out operation);
                 if (hr < 0) { activation.Dispose(); Check(hr); }
                 try {
-                    if (!activation.Result.Task.Wait(7000)) { activation.Abandon(); throw new TimeoutException(); }
+                    if (!activation.Result.Task.Wait(7000) && activation.TryAbandon()) throw new TimeoutException();
                     audio = (IAudioClient)activation.Result.Task.GetAwaiter().GetResult();
                 } finally { ProcessDiscovery.Release(operation); }
                 if (stop.WaitOne(0) || selected.HasExited) throw new OperationCanceledException();
@@ -224,41 +235,47 @@ namespace SquadVoice {
                 object raw;
                 Check(audio.GetService(ref captureIid, out raw));
                 capture = (IAudioCaptureClient)raw;
-                using (var signal = new AutoResetEvent(false)) {
-                    Check(audio.SetEventHandle(signal.SafeWaitHandle.DangerousGetHandle()));
-                    Check(audio.Start());
-                    ready.TrySetResult(true);
-                    var handles = new WaitHandle[] { stop, signal };
-                    var mono = new byte[SampleRate / 50 * 2];
-                    int offset = 0;
-                    while (!selected.HasExited && WaitHandle.WaitAny(handles, 250) != 0) {
-                        uint next;
+                signal = new AutoResetEvent(false);
+                Check(audio.SetEventHandle(signal.SafeWaitHandle.DangerousGetHandle()));
+                Check(audio.Start());
+                started = true;
+                ready.TrySetResult(true);
+                var handles = new WaitHandle[] { stop, signal };
+                var mono = new byte[SampleRate / 50 * 2];
+                int offset = 0;
+                while (!selected.HasExited && WaitHandle.WaitAny(handles, 250) != 0) {
+                    uint next;
+                    Check(capture.GetNextPacketSize(out next));
+                    while (next > 0 && !stop.WaitOne(0)) {
+                        IntPtr data; uint frames, flags; ulong position, timestamp;
+                        Check(capture.GetBuffer(out data, out frames, out flags, out position, out timestamp));
+                        try {
+                            bool silent = (flags & 2) != 0 || data == IntPtr.Zero;
+                            var stereo = new short[frames * 2];
+                            if (!silent) Marshal.Copy(data, stereo, 0, stereo.Length);
+                            for (int i = 0; i < stereo.Length; i += 2) {
+                                int sample = (stereo[i] + stereo[i+1]) / 2;
+                                mono[offset++] = (byte)sample;
+                                mono[offset++] = (byte)(sample >> 8);
+                                if (offset == mono.Length) { onSamples(mono); mono = new byte[mono.Length]; offset = 0; }
+                            }
+                        } finally { Check(capture.ReleaseBuffer(frames)); }
                         Check(capture.GetNextPacketSize(out next));
-                        while (next > 0 && !stop.WaitOne(0)) {
-                            IntPtr data; uint frames, flags; ulong position, timestamp;
-                            Check(capture.GetBuffer(out data, out frames, out flags, out position, out timestamp));
-                            try {
-                                bool silent = (flags & 2) != 0 || data == IntPtr.Zero;
-                                var stereo = new short[frames * 2];
-                                if (!silent) Marshal.Copy(data, stereo, 0, stereo.Length);
-                                for (int i = 0; i < stereo.Length; i += 2) {
-                                    int sample = (stereo[i] + stereo[i+1]) / 2;
-                                    mono[offset++] = (byte)sample;
-                                    mono[offset++] = (byte)(sample >> 8);
-                                    if (offset == mono.Length) { onSamples(mono); mono = new byte[mono.Length]; offset = 0; }
-                                }
-                            } finally { Check(capture.ReleaseBuffer(frames)); }
-                            Check(capture.GetNextPacketSize(out next));
-                        }
                     }
-                    audio.Stop();
                 }
             } catch (Exception e) { ready.TrySetException(e); }
             finally {
-                if (selected != null) selected.Dispose();
-                ProcessDiscovery.Release(capture); ProcessDiscovery.Release(audio);
-                stop.Dispose();
-                if (ready.Task.Status == TaskStatus.RanToCompletion) onEnded();
+                try {
+                    if (started) audio.Stop();
+                    ProcessDiscovery.Release(capture);
+                    ProcessDiscovery.Release(audio);
+                } finally {
+                    if (signal != null) signal.Dispose();
+                    if (selected != null) selected.Dispose();
+                    stop.Dispose();
+                    stopped.TrySetResult(true);
+                    if (ready.Task.Status == TaskStatus.RanToCompletion) onEnded();
+                }
             }
         }
 
@@ -267,7 +284,6 @@ namespace SquadVoice {
         [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
         private sealed class Completion : IActivationHandler, IAgileAudioCallback, IDisposable {
             private IntPtr data;
-            private int abandoned;
             public readonly TaskCompletionSource<object> Result = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
             public Completion(int process) {
                 data = Marshal.AllocCoTaskMem(12);
@@ -276,16 +292,22 @@ namespace SquadVoice {
                 Marshal.WriteInt32(data, 8, 0); // Include only this process tree.
             }
             public Blob Parameters { get { return new Blob { type = 65, size = 12, data = data }; } }
-            public void Abandon() { Interlocked.Exchange(ref abandoned, 1); }
+            public bool TryAbandon() { return Result.TrySetCanceled(); }
             public int ActivateCompleted(IActivationOperation operation) {
+                object raw = null;
                 try {
-                    int status; object raw;
-                    Check(operation.GetActivateResult(out status, out raw));
-                    Check(status);
-                    if (Volatile.Read(ref abandoned) != 0) ProcessDiscovery.Release(raw);
-                    else Result.TrySetResult(raw);
+                    try {
+                        int status;
+                        Check(operation.GetActivateResult(out status, out raw));
+                        Check(status);
+                    } finally {
+                        Dispose();
+                        // The callback parameter has its own RCW reference, separate from the out parameter.
+                        ProcessDiscovery.Release(operation);
+                    }
+                    if (Result.TrySetResult(raw)) raw = null;
                 } catch (Exception e) { Result.TrySetException(e); }
-                finally { Dispose(); }
+                finally { ProcessDiscovery.Release(raw); }
                 return 0;
             }
             public void Dispose() { var pointer = Interlocked.Exchange(ref data, IntPtr.Zero); if (pointer != IntPtr.Zero) Marshal.FreeCoTaskMem(pointer); }

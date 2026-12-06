@@ -752,12 +752,26 @@ async function run(input: Input) {
       closeModal();
       await capture('voice-room.png');
       await delay(3200);
+      stage = 'restart the same accompaniment process';
+      await click('music-open');
+      const sameProcessRestarts = [];
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await click('music-stop');
+        await until(() => !get('music-stop'));
+        sameProcessRestarts.push(await startIsolated('SquadToneA.exe', 540, 1390));
+        if (!(await stats()).mic) throw new Error('restarting accompaniment disabled microphone');
+      }
       stage = 'switch selected process';
-      await click('music-open'); await click('music-stop');
+      await click('music-stop');
       await until(() => !get('music-stop'));
       const sourceB = await startIsolated('SquadToneB.exe', 1390, 540);
       if (!(await stats()).mic) throw new Error('switching accompaniment disabled microphone');
-      isolation = { sourceA, sourceB };
+      stage = 'switch back to the original process';
+      await click('music-stop');
+      await until(() => !get('music-stop'));
+      const switchedBack = await startIsolated('SquadToneA.exe', 540, 1390);
+      if (!(await stats()).mic) throw new Error('switching back disabled microphone');
+      isolation = { sourceA, sameProcessRestarts, sourceB, switchedBack };
       await click('music-stop');
       closeModal();
     } else if (input.expectMusic) {
