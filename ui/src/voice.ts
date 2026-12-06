@@ -399,7 +399,7 @@ export class VoiceEngine {
   accompanimentSpectrumSource() {
     if (this.state.status !== 'connected') return null;
     if (this.state.sharing && this.share?.track && !this.share.track.isMuted) return this.share.analyser;
-    if (this.state.deafened || !this.listenAllowed() || this.state.playbackBlocked || this.state.musicVolume === 0) return null;
+    if (!this.listenAllowed()) return null;
     for (const entry of this.incoming.values()) {
       const track = entry.track.mediaStreamTrack;
       if (entry.music && !entry.track.isMuted && track.readyState === 'live') return track;
