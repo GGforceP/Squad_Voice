@@ -176,6 +176,90 @@
 .workspace-v6 .chat-composer { border-color: var(--workspace-edge); padding: 7px 12px 10px; }
 .workspace-v6 .chat-entry { background: #15212f; border: 1px solid var(--workspace-edge); border-radius: 9px; padding: 4px; }
 .workspace-v6 .chat-entry textarea { border: 0; background: transparent; }
+.chat-entry-stack { position: relative; }
+.chat-entry-stack .chat-entry { transition: opacity 240ms ease; }
+.accompaniment-spectrum {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 1px solid var(--workspace-edge);
+  border-radius: 9px;
+  background: #15212f;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+.accompaniment-spectrum span {
+  position: absolute;
+  bottom: -5px;
+  width: 62%;
+  height: calc(100% + 5px);
+  transform: scaleY(calc(.44 + .65 * var(--spectrum-energy)));
+  transform-origin: bottom;
+  opacity: calc(.38 + .52 * var(--spectrum-energy));
+  background: radial-gradient(ellipse at 50% 64%, var(--spectrum-color) 0, transparent 72%);
+  transition: transform 110ms ease-out, opacity 120ms ease-out;
+}
+.spectrum-low {
+  left: -7%;
+  --spectrum-energy: var(--music-low, 0);
+  --spectrum-color: #8295bb63;
+}
+.spectrum-mid {
+  left: 19%;
+  --spectrum-energy: var(--music-mid, 0);
+  --spectrum-color: color-mix(in srgb, var(--workspace-teal) 42%, transparent);
+}
+.spectrum-high {
+  right: -7%;
+  --spectrum-energy: var(--music-high, 0);
+  --spectrum-color: #9dafc969;
+}
+@media (hover: hover) {
+  .chat-composer-spectrum:not(:hover):not(:focus-within) .chat-entry { opacity: 0; }
+  .chat-composer-spectrum:not(:hover):not(:focus-within) .accompaniment-spectrum { opacity: 1; }
+}
+.workspace-v6 .voice-dock .control-music-active {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--workspace-teal);
+  background: #263c46;
+  box-shadow: inset 0 0 0 1px #5d9095;
+  --music-peak: max(var(--music-low, 0), var(--music-mid, 0), var(--music-high, 0));
+}
+.workspace-v6 .control-music-active::before,
+.workspace-v6 .control-music-active::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.workspace-v6 .control-music-active::before {
+  inset: 0;
+  z-index: -1;
+  opacity: calc(.2 + .6 * var(--music-peak));
+  background: radial-gradient(ellipse at 50% 100%, #87decf66, transparent 72%);
+}
+.workspace-v6 .control-music-active::after {
+  inset: auto 7px 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--workspace-teal);
+  opacity: calc(.55 + .4 * var(--music-peak));
+  transform: scaleX(calc(.43 + .57 * var(--music-peak)));
+}
+.workspace-v6 .roster .roster-music-note {
+  color: var(--workspace-teal);
+  transform-origin: center;
+  animation: music-note-turn 3.4s linear infinite;
+}
+@keyframes music-note-turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .chat-entry-stack .chat-entry, .accompaniment-spectrum, .accompaniment-spectrum span,
+  .workspace-v6 .control-music-active::before, .workspace-v6 .control-music-active::after { transition: none; }
+  .workspace-v6 .roster .roster-music-note { animation: none; }
+}
 .workspace-v6 .chat-file {
   display: grid;
   gap: 5px;

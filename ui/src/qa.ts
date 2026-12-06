@@ -415,6 +415,43 @@ function rmsAt(samples: number[], frequency: number) {
   }
   return 2 * Math.hypot(re, im) / samples.length;
 }
+function accompanimentLevel() {
+  const workspace = get('workspace');
+  return workspace ? Number(workspace.style.getPropertyValue('--music-mid')) : 0;
+}
+async function accompanimentSpectrumQA() {
+  const textarea = await until(() => get<HTMLTextAreaElement>('chat-text'));
+  const spectrum = await until(() => get('accompaniment-spectrum'));
+  const entry = textarea.closest('.chat-entry')!;
+  const opacity = (element: Element) => Number(getComputedStyle(element).opacity);
+  const pointer = (x: number, y: number) => call('qa.mouse-move', { x: Math.round(x), y: Math.round(y) });
+  textarea.blur();
+  await pointer(4, 4);
+  await until(() => opacity(spectrum) > .98 && opacity(entry) < .02 && accompanimentLevel() > .2, 7500);
+  const area = spectrum.getBoundingClientRect();
+  if (!get('music-open')?.classList.contains('control-music-active') ||
+      getComputedStyle(document.querySelector('.roster-music-note')!).animationName !== 'music-note-turn')
+    throw new Error('active accompaniment indicators were missing');
+  await capture('accompaniment-spectrum.png');
+  await pointer(area.left + area.width / 2, area.top + area.height / 2);
+  await until(() => opacity(spectrum) < .02 && opacity(entry) > .98);
+  if (getComputedStyle(spectrum).transitionDuration !== '0.24s' || getComputedStyle(entry).transitionDuration !== '0.24s')
+    throw new Error('editor and spectrum do not crossfade');
+  fill('chat-text', '伴奏播放时保留草稿');
+  await pointer(4, 4);
+  await delay(280);
+  if (textarea.value !== '伴奏播放时保留草稿' || opacity(spectrum) > .02 || opacity(entry) < .98)
+    throw new Error('the draft did not keep the composer visible');
+  fill('chat-text', '');
+  await until(() => opacity(spectrum) > .98 && opacity(entry) < .02);
+  textarea.focus();
+  await until(() => opacity(spectrum) < .02 && opacity(entry) > .98);
+  textarea.blur();
+  await until(() => opacity(spectrum) > .98);
+  if (Math.abs(area.height - spectrum.getBoundingClientRect().height) > .5)
+    throw new Error('the accompaniment view changed the composer height');
+}
+
 async function startIsolated(executable: string, wanted: number, excluded: number) {
   const raw: number[] = [];
   const off = subscribe<string>('accompaniment.pcm', (buffer) => {
@@ -742,6 +779,7 @@ async function run(input: Input) {
     }
     let isolation: unknown = null;
     let remoteMusic: TrackReport | null = null;
+    let spectrumVerified = false;
     if (input.expectMusic && input.number === 1) {
       stage = 'selected process audio';
       await click('music-open');
@@ -750,6 +788,9 @@ async function run(input: Input) {
       if (!(await stats()).mic) throw new Error('sharing disabled the microphone');
       await capture('accompaniment.png');
       closeModal();
+      stage = 'reactive accompaniment indicators and composer switching';
+      await accompanimentSpectrumQA();
+      spectrumVerified = true;
       await capture('voice-room.png');
       await delay(3200);
       stage = 'restart the same accompaniment process';
@@ -774,6 +815,7 @@ async function run(input: Input) {
       isolation = { sourceA, sameProcessRestarts, sourceB, switchedBack };
       await click('music-stop');
       closeModal();
+      await until(() => get('accompaniment-spectrum') && getComputedStyle(get('accompaniment-spectrum')!).opacity === '0');
     } else if (input.expectMusic) {
       stage = 'receiving accompaniment independently';
       remoteMusic = await until(async () => {
@@ -781,6 +823,9 @@ async function run(input: Input) {
         if (!report.mic || report.tracks.filter(t => !t.music && t.packets > 12).length !== 4) return null;
         return report.tracks.find(t => t.music && t.packets > 12 && t.attached && !t.muted);
       }, 36000);
+      stage = 'spectrum from the received accompaniment track';
+      await until(() => accompanimentLevel() > .2, 10000);
+      spectrumVerified = true;
       if (input.number === 2) {
         await click('deafen');
         await until(async () => {
@@ -794,7 +839,7 @@ async function run(input: Input) {
       await capture('voice-room.png');
     }
     await call('qa.report', { ok: true, users: 5, mic: true, remoteMicrophones: microphones.length, voicePackets: microphones.map(t => t.packets),
-      remoteMusic, isolation, processing, chatVerified: input.accountEndpoints && input.number <= 2, moderationVerified: input.accountEndpoints && input.number <= 2,
+      remoteMusic, isolation, processing, spectrumVerified, chatVerified: input.accountEndpoints && input.number <= 2, moderationVerified: input.accountEndpoints && input.number <= 2,
       notificationsVerified: input.accountEndpoints && input.number <= 2 });
   } catch (failure) {
     const voiceError = get('voice-notice')?.textContent?.slice(0, 140) ?? '';

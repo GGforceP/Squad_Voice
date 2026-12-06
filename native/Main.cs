@@ -462,6 +462,12 @@ namespace SquadVoice {
                     if (!lab) break;
                     ClientSize = Json.Bool(args, "small") ? new Size(870, 580) : new Size(1180, 750);
                     return null;
+                case "qa.mouse-move":
+                    if (!lab) break;
+                    await view.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", Json.Serializer().Serialize(new {
+                        type = "mouseMoved", x = ChatCache.Number(Json.Value(args, "x")), y = ChatCache.Number(Json.Value(args, "y"))
+                    }));
+                    return null;
                 case "qa.capture":
                     if (!lab) break;
                     var name = Json.Text(args, "name", 32);
@@ -469,7 +475,7 @@ namespace SquadVoice {
                         name != "accompaniment.png" && name != "account-settings.png" && name != "account-settings-failed.png" &&
                         name != "voice-preview.png" && name != "chat.png" && name != "cache-settings.png" && name != "cache-shortcut.png" && name != "image-preview.png" &&
                         name != "member-actions.png" && name != "workspace-layout.png" && name != "direct-message.png" &&
-                        name != "update.png" && name != "draft-image.png") break;
+                        name != "update.png" && name != "draft-image.png" && name != "accompaniment-spectrum.png") break;
                     using (var stream = File.Create(Path.Combine(store.DirectoryPath, name))) await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
                     return null;
 #endif
