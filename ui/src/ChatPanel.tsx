@@ -408,19 +408,17 @@ export function ChatPanel({ channelId, selfId, conversationName, direct, admin, 
         <button key={value} type="button" onClick={() => addEmoji(value)}>{value}</button>)}</div>}
       <input hidden ref={filePicker} type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-testid="chat-file"
         onChange={event => { choose(event.target.files?.[0]); event.target.value = ''; }} />
-      <div className="chat-entry-stack">
-        <div className="chat-entry">
-          <button className="icon-button" type="button" aria-label="添加图片" title="添加图片 · 超过 5 MiB 自动压缩" onClick={() => filePicker.current?.click()} disabled={!canSend || sending}><ImagePlus size={18} /></button>
-          <button className="icon-button" type="button" aria-label="表情" title="表情" aria-expanded={picker && canSend} onClick={() => setPicker(!picker)} disabled={!canSend || sending}><Smile size={18} /></button>
-          <textarea ref={input} rows={1} maxLength={2000} aria-label={direct ? '私信消息' : '频道消息'} data-testid="chat-text"
-            placeholder={restricted ? '管理员已暂停你的发言' : direct ? '发私信给 ' + conversationName : '发消息到 #' + conversationName} disabled={!canSend || sending}
-            value={text} onChange={event => updateText(event.target.value)} onPaste={paste}
-            onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-          <button className="button primary chat-send" type="submit" data-testid="chat-send" disabled={!canSend || sending || !(text.trim() || image)}><Send size={15} /> {compressing ? '压缩中' : sending ? '发送中' : '发送'}</button>
-        </div>
-        <div className="accompaniment-spectrum" aria-hidden="true" data-testid="accompaniment-spectrum">
-          <span className="spectrum-low" /><span className="spectrum-mid" /><span className="spectrum-high" />
-        </div>
+      <div className="chat-entry">
+        <button className="icon-button" type="button" aria-label="添加图片" title="添加图片 · 超过 5 MiB 自动压缩" onClick={() => filePicker.current?.click()} disabled={!canSend || sending}><ImagePlus size={18} /></button>
+        <button className="icon-button" type="button" aria-label="表情" title="表情" aria-expanded={picker && canSend} onClick={() => setPicker(!picker)} disabled={!canSend || sending}><Smile size={18} /></button>
+        <textarea ref={input} rows={1} maxLength={2000} aria-label={direct ? '私信消息' : '频道消息'} data-testid="chat-text"
+          placeholder={restricted ? '管理员已暂停你的发言' : direct ? '发私信给 ' + conversationName : '发消息到 #' + conversationName} disabled={!canSend || sending}
+          value={text} onChange={event => updateText(event.target.value)} onPaste={paste}
+          onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+        <button className="button primary chat-send" type="submit" data-testid="chat-send" disabled={!canSend || sending || !(text.trim() || image)}><Send size={15} /> {compressing ? '压缩中' : sending ? '发送中' : '发送'}</button>
+      </div>
+      <div className="accompaniment-spectrum" aria-hidden="true" data-testid="accompaniment-spectrum">
+        <span className="spectrum-low" /><span className="spectrum-mid" /><span className="spectrum-high" />
       </div>
     </form>
   </section>;
