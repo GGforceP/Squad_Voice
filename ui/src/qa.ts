@@ -428,15 +428,18 @@ async function accompanimentSpectrumQA() {
   const pointer = (x: number, y: number) => call('qa.mouse-move', { x: Math.round(x), y: Math.round(y) });
   textarea.blur();
   await pointer(4, 4);
-  await until(() => opacity(spectrum) > .98 && opacity(entry) < .02 && accompanimentLevel() > .2 &&
-    getComputedStyle(composer).borderTopColor === 'rgba(0, 0, 0, 0)', 7500);
+  await until(() => opacity(spectrum) > .98 && opacity(entry) < .02 && accompanimentLevel() > .2, 7500);
   const area = spectrum.getBoundingClientRect();
   const panelStyle = getComputedStyle(spectrum);
   const room = spectrum.closest('.room')!;
+  const separator = getComputedStyle(composer);
+  const workspaceBorder = getComputedStyle(get('workspace-caption')!).borderBottomColor;
   if (panelStyle.borderRadius !== '0px' || panelStyle.borderTopWidth !== '0px' ||
       panelStyle.backgroundColor !== getComputedStyle(room).backgroundColor ||
       Math.abs(area.width - composer.getBoundingClientRect().width) > 1)
     throw new Error('spectrum should blend into the entire composer area without a frame');
+  if (separator.borderTopWidth !== '1px' || separator.borderTopColor !== workspaceBorder)
+    throw new Error('the separator above the accompaniment view was hidden');
   if (!get('music-open')?.classList.contains('control-music-active') ||
       getComputedStyle(document.querySelector('.roster-music-note')!).animationName !== 'music-note-turn')
     throw new Error('active accompaniment indicators were missing');
