@@ -5,6 +5,7 @@ import {
 import { call, initialPreferences, message, subscribe } from './native';
 import type { Channel, MemberRole, Preferences, RoomRules, VoiceTicket } from './native';
 import { MicrophoneNoiseProcessor, microphoneOptions } from './microphone';
+import { createAccompanimentAnalyser } from './accompanimentSpectrum';
 import { playNotification } from './notifications';
 import type { NotificationCue } from './notifications';
 
@@ -24,7 +25,7 @@ const blank = (): VoiceState => ({
 });
 
 type AudioEntry = { track: RemoteAudioTrack; element: HTMLMediaElement; identity: string; music: boolean };
-type Share = { context: AudioContext; node: AudioWorkletNode; track: LocalAudioTrack | null; label: string; remove: () => void };
+type Share = { context: AudioContext; node: AudioWorkletNode; analyser: AnalyserNode; track: LocalAudioTrack | null; label: string; remove: () => void };
 
 export class VoiceEngine {
   private room: Room | null = null;
@@ -395,6 +396,17 @@ export class VoiceEngine {
     this.update({ members: rows, mic: room.localParticipant.isMicrophoneEnabled, quality: room.localParticipant.connectionQuality });
   }
 
+  accompanimentSpectrumSource() {
+    if (this.state.status !== 'connected') return null;
+    if (this.state.sharing && this.share?.track && !this.share.track.isMuted) return this.share.analyser;
+    if (this.state.deafened || !this.listenAllowed() || this.state.playbackBlocked || this.state.musicVolume === 0) return null;
+    for (const entry of this.incoming.values()) {
+      const track = entry.track.mediaStreamTrack;
+      if (entry.music && !entry.track.isMuted && track.readyState === 'live') return track;
+    }
+    return null;
+  }
+
   async startShare(app: AudioApp) {
     const room = this.room;
     if (!room || this.state.status !== 'connected' || this.state.musicBusy) return;
@@ -415,6 +427,8 @@ export class VoiceEngine {
       dest.channelCount = 1;
       const node = new AudioWorkletNode(context, 'squad-pcm', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
       node.connect(dest);
+      const analyser = createAccompanimentAnalyser(context);
+      node.connect(analyser);
       node.port.postMessage({ gain: this.state.shareLevel / 100 });
       const remove = subscribe<string>('accompaniment.pcm', (encoded) => {
         if (this.share !== share || typeof encoded !== 'string' || encoded.length > 2500) return;
@@ -426,7 +440,7 @@ export class VoiceEngine {
         }
         node.port.postMessage({ samples }, [samples.buffer]);
       });
-      share = { context, node, track: null, label: app.name, remove };
+      share = { context, node, analyser, track: null, label: app.name, remove };
       this.share = share;
       await call('accompaniment.start', { pid: app.pid });
       if (epoch !== this.shareEpoch || this.room !== room || this.share !== share) return;

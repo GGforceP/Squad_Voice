@@ -11,6 +11,7 @@ import { VoiceEngine } from './voice';
 import { MicCheck } from './MicCheck';
 import { ChatPanel } from './ChatPanel';
 import type { ChatUpdate } from './ChatPanel';
+import { useAccompanimentSpectrum } from './accompanimentSpectrum';
 import { ColumnDivider, useWorkspaceColumns } from './WorkspaceColumns';
 import { CacheSettings, CacheUsageButton } from './CacheSettings';
 import { Avatar, canModerate, MemberMenu, RoleBadge, RoomRestrictions } from './ChannelControls';
@@ -325,6 +326,9 @@ export function App() {
   const presenceUnavailable = Boolean(selected && workspace?.presenceUnavailable.includes(selected.id) && !inSelected);
   const duration = voice.since ? clock(Math.max(0, Math.floor((now - voice.since) / 1000))) : '00:00';
   const hasMusic = voice.members.some(m => m.music);
+  const spectrumRoot = useRef<HTMLElement>(null);
+  const spectrumSource = engine.accompanimentSpectrumSource();
+  useAccompanimentSpectrum(spectrumRoot, spectrumSource);
   const volumeMember = voice.members.find(m => m.id === volumeFor);
   const modalMember = selectedMembers.find(m => m.id === memberMenu?.id);
   const ownVoiceId = voice.members.find(m => m.self)?.id;
@@ -427,7 +431,7 @@ export function App() {
     }} />}
   </main>;
 
-  return <main className={'desktop workspace-v6 ' + (!roster ? 'roster-closed' : '')} style={columns.style} data-testid="workspace">
+  return <main className={'desktop workspace-v6 ' + (!roster ? 'roster-closed' : '')} ref={spectrumRoot} style={columns.style} data-testid="workspace">
     <div className="workspace-caption" aria-label="当前会话" data-testid="workspace-caption">
       {direct && peer ? <Avatar name={peer.name} /> : direct ? <MessageCircle size={13} /> : <Layers size={13} />}
       <strong>{direct ? '私信' : selectedGroup?.name ?? workspaceName}</strong>
@@ -485,7 +489,8 @@ export function App() {
             onClick={() => engine.toggleMic()}>{voice.mic ? <Mic /> : <MicOff />}</IconButton>
           <IconButton label={voice.deafened ? '恢复收听' : '关闭收听和麦克风'} test="deafen" pressed={voice.deafened} className={voice.deafened ? 'control-muted' : ''}
             onClick={() => engine.toggleDeafen()}>{voice.deafened ? <HeadphoneOff /> : <Headphones />}</IconButton>
-          <IconButton label="共享伴奏" test="music-open" pressed={Boolean(voice.sharing)} className={voice.sharing ? 'control-active' : ''} onClick={openMusic}><Music2 /></IconButton>
+          <IconButton label={hasMusic ? '伴奏播放中 · 打开伴奏设置' : '共享伴奏'} test="music-open" pressed={Boolean(voice.sharing)}
+            className={hasMusic ? 'control-active control-music-active' : ''} onClick={openMusic}><Music2 /></IconButton>
           <IconButton label="断开语音" test="leave" className="hangup" onClick={() => void engine.leave()}><PhoneOff /></IconButton>
         </div>
         {hasMusic && <label className="dock-music" data-testid="music-strip">伴奏音量
@@ -528,9 +533,11 @@ export function App() {
       </div>}
       {voice.playbackBlocked && <div className="status-banner"><span>系统暂未开始播放队友的声音。</span><button className="button soft" onClick={() => void engine.startAudio()}>启用收听</button></div>}
       {direct && peer?.conversationId ? <ChatPanel key={peer.conversationId} channelId={peer.conversationId} conversationName={peer.name}
-        selfId={account.user.id} direct admin={false} ready={chatReady} connectionError={chatError} restricted={false} roleFor={roleFor} />
+        selfId={account.user.id} direct admin={false} ready={chatReady} connectionError={chatError} restricted={false}
+        roleFor={roleFor} accompaniment={Boolean(spectrumSource)} />
         : !direct && selected && chatOpen ? <ChatPanel key={selected.id} channelId={selected.id} conversationName={selected.name} selfId={account.user.id}
-          admin={channelManageable(selected.id)} ready={chatReady} connectionError={chatError} restricted={Boolean(ownRules?.chatUntil)} roleFor={roleFor} />
+          admin={channelManageable(selected.id)} ready={chatReady} connectionError={chatError} restricted={Boolean(ownRules?.chatUntil)}
+          roleFor={roleFor} accompaniment={Boolean(spectrumSource)} />
           : <div className="conversation-empty" data-testid="room-empty">
             <MessageCircle size={24} />
             <p>{direct ? '选择一个会话开始私信。' : selected ? '加入语音后查看该频道的聊天。' : '请选择或新建子频道。'}</p>
@@ -558,7 +565,7 @@ export function App() {
             <span className="roster-name-row"><strong>{member.name}{member.self && <small> 你</small>}</strong><RoleBadge role={member.role} /></span>
             <small>{member.rules?.micUntil ? '已闭麦' : member.rules?.listenUntil ? '收听已暂停' : member.rules?.chatUntil ? '已禁言' :
               member.speaking ? '正在讲话' : member.music ? '共享伴奏' : member.mic ? '麦克风开启' : '已静音'}</small></span>
-          {member.music ? <Music2 size={15} /> : member.mic ? <Mic size={15} /> : <MicOff size={15} />}
+          {member.music ? <Music2 size={15} className="roster-music-note" aria-hidden="true" /> : member.mic ? <Mic size={15} /> : <MicOff size={15} />}
         </button>)}
         {(direct ? [{ label: '参与者', people: rosterDirectory }] : [
           { label: '在线', people: rosterDirectory.filter(person => person.online) },
