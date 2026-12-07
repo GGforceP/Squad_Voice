@@ -12,13 +12,15 @@ import (
 )
 
 type voiceMember struct {
-	ID     string    `json:"id"`
-	UserID string    `json:"userId,omitempty"`
-	Name   string    `json:"name"`
-	Mic    bool      `json:"mic"`
-	Music  bool      `json:"music"`
-	Role   role      `json:"role,omitempty"`
-	Rules  roomRules `json:"rules"`
+	ID            string                 `json:"id"`
+	UserID        string                 `json:"userId,omitempty"`
+	Name          string                 `json:"name"`
+	Mic           bool                   `json:"mic"`
+	Music         bool                   `json:"music"`
+	Role          role                   `json:"role,omitempty"`
+	Rules         roomRules              `json:"rules"`
+	Accompaniment *accompanimentPresence `json:"accompaniment,omitempty"`
+	musicTrackID  string
 }
 
 type directoryMember struct {
@@ -69,6 +71,7 @@ func (m *media) participants(ctx context.Context, room string) ([]voiceMember, e
 			Name     string
 			State    json.RawMessage
 			Tracks   []struct {
+				Sid    string
 				Source json.RawMessage
 				Muted  bool
 			}
@@ -93,6 +96,7 @@ func (m *media) participants(ctx context.Context, room string) ([]voiceMember, e
 				user.Mic = true
 			case `"SCREEN_SHARE_AUDIO"`, "4":
 				user.Music = true
+				user.musicTrackID = track.Sid
 			}
 		}
 		members = append(members, user)
@@ -111,8 +115,10 @@ func (s *service) authenticated(key tokenKey) (session, account, bool) {
 
 func (s *service) workspace(w http.ResponseWriter, r *http.Request, key tokenKey) {
 	type activeRoom struct {
-		room    string
-		members map[string]voiceMember
+		room     string
+		members  map[string]voiceMember
+		reports  map[string]*accompanimentReport
+		listener string
 	}
 	s.mu.Lock()
 	_, member, authorized := s.authenticated(key)
@@ -128,11 +134,18 @@ func (s *service) workspace(w http.ResponseWriter, r *http.Request, key tokenKey
 		}
 		group, exists := rooms[voice.Channel]
 		if !exists {
-			group = activeRoom{room: voice.Room, members: make(map[string]voiceMember)}
-			rooms[voice.Channel] = group
+			group = activeRoom{room: voice.Room, members: make(map[string]voiceMember), reports: make(map[string]*accompanimentReport)}
 		}
 		_, user := s.accountByID(voice.UserID)
-		group.members[voice.Identity] = voiceMember{UserID: user.ID, Name: user.Name, Role: s.channelRole(user, voice.Channel), Rules: s.rules(voice.Channel, user.ID)}
+		rules := s.rules(voice.Channel, user.ID)
+		group.members[voice.Identity] = voiceMember{UserID: user.ID, Name: user.Name, Role: s.channelRole(user, voice.Channel), Rules: rules}
+		if voice.Accompaniment != nil {
+			group.reports[voice.Identity] = voice.Accompaniment
+		}
+		if voice.Session == key && rules.Listen == 0 {
+			group.listener = voice.Identity
+		}
+		rooms[voice.Channel] = group
 	}
 	workspace, channels, groups := s.state.Workspace, s.channels(), s.groups()
 	managed, rank := s.managedChannels(member), s.globalRole(member)
@@ -148,9 +161,14 @@ func (s *service) workspace(w http.ResponseWriter, r *http.Request, key tokenKey
 			continue
 		}
 		visible := make([]voiceMember, 0, len(active))
+		listening := group.listener != "" && slices.ContainsFunc(active, func(user voiceMember) bool { return user.ID == group.listener })
+		now := time.Now()
 		for _, user := range active {
 			if metadata, exists := group.members[user.ID]; exists {
 				user.UserID, user.Name, user.Role, user.Rules = metadata.UserID, metadata.Name, metadata.Role, metadata.Rules
+				if listening && user.Music {
+					user.Accompaniment = group.reports[user.ID].snapshot(user.musicTrackID, now)
+				}
 				visible = append(visible, user)
 			}
 		}

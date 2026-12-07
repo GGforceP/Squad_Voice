@@ -13,7 +13,11 @@ internal static class Tone {
             wav.Write(new byte[]{87,65,86,69,102,109,116,32}); wav.Write(16);
             wav.Write((short)1); wav.Write((short)1); wav.Write(rate); wav.Write(rate*2);
             wav.Write((short)2); wav.Write((short)16); wav.Write(new byte[]{100,97,116,97}); wav.Write(rate*2);
-            for (int i = 0; i < rate; i++) wav.Write((short)(600 * Math.Sin(2 * Math.PI * frequency * i / rate)));
+            for (int i = 0; i < rate; i++) {
+                double time = (double)i / rate;
+                double envelope = .58 + .42 * Math.Sin(4 * Math.PI * time);
+                wav.Write((short)(600 * envelope * Math.Sin(2 * Math.PI * frequency * time)));
+            }
             wav.Flush();
             stream.Position = 0;
             using (var player = new SoundPlayer(stream)) {

@@ -76,7 +76,36 @@ namespace SquadVoice {
             return result;
         }
 
-        private static Dictionary<int, bool> AudioSessions() {
+        public static string ReadSessionDisplayName(int root, string processName, out bool active) {
+            var tree = Parents();
+            string label;
+            Known.TryGetValue(processName, out label);
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            var found = false;
+            AudioSessions((pid, session) => {
+                for (int i = 0; pid > 0 && i < 24; i++) {
+                    if (pid == root) {
+                        found = true;
+                        IntPtr raw;
+                        if (session.GetDisplayName(out raw) >= 0 && raw != IntPtr.Zero) {
+                            try {
+                                var name = MediaPlayback.Clean(Marshal.PtrToStringUni(raw), 120);
+                                if (name.Length > 0 && name[0] != '@' &&
+                                    !name.Equals(label, StringComparison.OrdinalIgnoreCase) &&
+                                    !name.Equals(processName, StringComparison.OrdinalIgnoreCase) &&
+                                    !name.Equals(processName + ".exe", StringComparison.OrdinalIgnoreCase)) names.Add(name);
+                            } finally { Marshal.FreeCoTaskMem(raw); }
+                        }
+                        break;
+                    }
+                    if (!tree.TryGetValue(pid, out pid)) break;
+                }
+            });
+            active = found;
+            return names.Count == 1 ? names.First() : null;
+        }
+
+        private static Dictionary<int, bool> AudioSessions(Action<int, ISessionControl2> activeSession = null) {
             var result = new Dictionary<int, bool>();
             object raw = null;
             IDeviceCollection devices = null;
@@ -107,6 +136,7 @@ namespace SquadVoice {
                                 bool previous;
                                 result.TryGetValue((int)pid, out previous);
                                 result[(int)pid] = previous || state == 1;
+                                if (state == 1 && activeSession != null) activeSession((int)pid, extended);
                             } catch (COMException) { } catch (InvalidCastException) { }
                             finally { Release(control); }
                         }

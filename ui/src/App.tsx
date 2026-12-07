@@ -12,6 +12,7 @@ import { MicCheck } from './MicCheck';
 import { ChatPanel } from './ChatPanel';
 import type { ChatUpdate } from './ChatPanel';
 import { useAccompanimentSpectrum } from './accompanimentSpectrum';
+import { AccompanimentButton } from './AccompanimentDetails';
 import { ColumnDivider, useWorkspaceColumns } from './WorkspaceColumns';
 import { CacheSettings, CacheUsageButton } from './CacheSettings';
 import { Avatar, canModerate, MemberMenu, RoleBadge, RoomRestrictions } from './ChannelControls';
@@ -87,7 +88,11 @@ export function App() {
   const [cacheOpen, setCacheOpen] = useState(false);
   const [editing, setEditing] = useState<Channel | 'new' | null>(null);
   const [editingGroup, setEditingGroup] = useState<ChannelGroup | 'new' | null>(null);
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [workspaceSnapshot, setWorkspaceSnapshot] = useState<{ workspace: Workspace; observedAt: number } | null>(null);
+  const workspace = workspaceSnapshot?.workspace;
+  const setWorkspace = useCallback((result: Workspace | null) => {
+    setWorkspaceSnapshot(result ? { workspace: result, observedAt: Date.now() } : null);
+  }, []);
   const [chatReady, setChatReady] = useState(false);
   const [chatError, setChatError] = useState('');
   const [musicOpen, setMusicOpen] = useState(false);
@@ -313,8 +318,13 @@ export function App() {
     if (channelId === voice.channelId && live) return voice.members.map(member => {
       const matching = presence.find(row => row.id === member.id);
       const person = directory.find(row => member.id === row.id || member.id.startsWith(row.id + '_'));
+      const report = matching?.accompaniment?.trackId === member.accompanimentTrackId ? matching?.accompaniment : undefined;
       return { ...member, userId: matching?.userId ?? (member.self ? accountId : person?.id), name: matching?.name ?? member.name,
-        role: matching?.role ?? (member.self ? selectedRole : person && directoryRole(person)), rules: matching?.rules };
+        role: matching?.role ?? (member.self ? selectedRole : person && directoryRole(person)), rules: matching?.rules,
+        playback: workspaceSnapshot && report?.details
+          ? { details: report.details, observedAt: workspaceSnapshot.observedAt } : undefined,
+        accompanimentArtworkRef: report?.artworkId ? { channelId, memberId: member.id, trackId: report.trackId, artworkId: report.artworkId } : undefined,
+      };
     });
     return presence.map(member => ({ ...member, self: member.userId === accountId, speaking: false, quality: 'unknown', volume: 100 }));
   };
@@ -489,8 +499,9 @@ export function App() {
             onClick={() => engine.toggleMic()}>{voice.mic ? <Mic /> : <MicOff />}</IconButton>
           <IconButton label={voice.deafened ? '恢复收听' : '关闭收听和麦克风'} test="deafen" pressed={voice.deafened} className={voice.deafened ? 'control-muted' : ''}
             onClick={() => engine.toggleDeafen()}>{voice.deafened ? <HeadphoneOff /> : <Headphones />}</IconButton>
-          <IconButton label={hasMusic ? '伴奏播放中 · 打开伴奏设置' : '共享伴奏'} test="music-open" pressed={Boolean(voice.sharing)}
-            className={hasMusic ? 'control-active control-music-active' : ''} onClick={openMusic}><Music2 /></IconButton>
+          <AccompanimentButton label={hasMusic ? '伴奏播放中 · 打开伴奏设置' : '共享伴奏'} test="music-open"
+            className={hasMusic ? 'control-active control-music-active' : ''} source={voice.sharing}
+            playback={voice.playback} artwork={voice.artwork} now={now} onClick={openMusic} />
           <IconButton label="断开语音" test="leave" className="hangup" onClick={() => void engine.leave()}><PhoneOff /></IconButton>
         </div>
         {hasMusic && <label className="dock-music" data-testid="music-strip">伴奏音量
@@ -556,7 +567,9 @@ export function App() {
         {!direct && selected && <div className="small-label roster-label" data-testid="room-count">
           {presenceUnavailable ? '成员状态暂不可用' : '通话中 · ' + selectedMembers.length + ' / ' + selected.capacity}
         </div>}
-        {selectedMembers.map(member => <button key={member.id} type="button" className="roster-member"
+        {selectedMembers.map(member => {
+          const canShowDetails = chatOpen && !member.self && member.music;
+          return <div className="roster-member-wrap" key={member.id}><button type="button" className="roster-member"
           data-testid={'roster-' + (member.self ? 'self' : 'peer')} aria-disabled={member.self || !inSelected}
           data-member-id={member.id} onContextMenu={event => openMemberMenu(event,member)} onClick={() => {
             if (!member.self && inSelected) setVolumeFor(member.id);
@@ -565,8 +578,14 @@ export function App() {
             <span className="roster-name-row"><strong>{member.name}{member.self && <small> 你</small>}</strong><RoleBadge role={member.role} /></span>
             <small>{member.rules?.micUntil ? '已闭麦' : member.rules?.listenUntil ? '收听已暂停' : member.rules?.chatUntil ? '已禁言' :
               member.speaking ? '正在讲话' : member.music ? '共享伴奏' : member.mic ? '麦克风开启' : '已静音'}</small></span>
-          {member.music ? <Music2 size={15} className="roster-music-note" aria-hidden="true" /> : member.mic ? <Mic size={15} /> : <MicOff size={15} />}
-        </button>)}
+          {canShowDetails ? <span className="roster-note-space" /> :
+            member.music ? <Music2 size={15} className="roster-music-note" aria-hidden="true" /> : member.mic ? <Mic size={15} /> : <MicOff size={15} />}
+        </button>
+          {canShowDetails && <AccompanimentButton key={member.accompanimentTrackId} className="roster-note-button"
+            label={member.name + '的伴奏详情'} test="peer-accompaniment" source={member.accompanimentSource}
+            playback={member.playback} artworkRef={member.accompanimentArtworkRef} now={now} />}
+        </div>;
+        })}
         {(direct ? [{ label: '参与者', people: rosterDirectory }] : [
           { label: '在线', people: rosterDirectory.filter(person => person.online) },
           { label: '离线', people: rosterDirectory.filter(person => !person.online) },

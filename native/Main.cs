@@ -70,7 +70,13 @@ namespace SquadVoice {
         public UpdateLaunch UpdateRequested { get; private set; }
         private ProcessCapture capture;
         private Task captureStopped = Task.CompletedTask;
-        private int captureGeneration, pendingPcm;
+        private int captureGeneration, capturePid, pendingPcm;
+        private string capturePlayer;
+        private Lazy<string> captureIcon;
+        private MediaPlayback.CoverCache captureCover;
+#if QA
+        private DateTime captureStarted;
+#endif
         private readonly System.Windows.Forms.Timer hotkeyRelease = new System.Windows.Forms.Timer { Interval = 25 };
         private Keys registered = Keys.None;
         private bool held;
@@ -432,6 +438,18 @@ namespace SquadVoice {
                     var processId = Json.Value(args, "pid");
                     if (!(processId is int) || !ProcessDiscovery.IsSelectable((int)processId)) throw new FriendlyError("所选应用已退出或不能共享，请刷新列表。");
                     return await StartCapture((int)processId);
+                case "accompaniment.details":
+                    return await ReadAccompaniment();
+                case "accompaniment.status":
+                    return await api.Feature("voice/accompaniment", new {
+                        leaseId = Json.Text(args, "leaseId", 100), trackId = Json.Text(args, "trackId", 64),
+                        details = Json.Value(args, "details"), artwork = Json.Value(args, "artwork")
+                    }, CancellationToken.None);
+                case "accompaniment.artwork":
+                    return await api.Feature("voice/accompaniment-artwork", new {
+                        channelId = Json.Text(args, "channelId", 64), memberId = Json.Text(args, "memberId", 100),
+                        trackId = Json.Text(args, "trackId", 64), artworkId = Json.Text(args, "artworkId", 32)
+                    }, CancellationToken.None);
                 case "accompaniment.stop":
                     StopCapture();
                     await captureStopped;
@@ -475,7 +493,8 @@ namespace SquadVoice {
                         name != "accompaniment.png" && name != "account-settings.png" && name != "account-settings-failed.png" &&
                         name != "voice-preview.png" && name != "chat.png" && name != "cache-settings.png" && name != "cache-shortcut.png" && name != "image-preview.png" &&
                         name != "member-actions.png" && name != "workspace-layout.png" && name != "direct-message.png" &&
-                        name != "update.png" && name != "draft-image.png" && name != "accompaniment-spectrum.png") break;
+                        name != "update.png" && name != "draft-image.png" && name != "accompaniment-spectrum.png" &&
+                        name != "accompaniment-details.png") break;
                     using (var stream = File.Create(Path.Combine(store.DirectoryPath, name))) await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
                     return null;
 #endif
@@ -633,11 +652,45 @@ namespace SquadVoice {
                 throw new FriendlyError("无法捕获所选进程的声音；请确认应用仍在运行，并使用支持的 Windows 版本。");
             }
             if (captureGeneration != generation) throw new FriendlyError("伴奏共享已取消。");
-            return new { sampleRate = ProcessCapture.SampleRate };
+            capturePid = pid;
+            capturePlayer = MediaPlayback.ProcessName(pid);
+            captureIcon = new Lazy<string>(() => MediaArtwork.ProcessIcon(pid));
+            captureCover = new MediaPlayback.CoverCache();
+            var musicPlayer = MediaPlayback.IsMusicPlayer(capturePlayer);
+#if QA
+            captureStarted = DateTime.UtcNow;
+            musicPlayer |= lab && string.Equals(capturePlayer, "SquadToneA", StringComparison.OrdinalIgnoreCase);
+#endif
+            return new { sampleRate = ProcessCapture.SampleRate, musicPlayer };
+        }
+
+        private async Task<object> ReadAccompaniment() {
+            var generation = captureGeneration;
+            var pid = capturePid;
+            var player = capturePlayer;
+            var icon = captureIcon;
+            var cover = captureCover;
+            if (pid == 0 || icon == null) return null;
+#if QA
+            if (lab && string.Equals(player, "SquadToneA", StringComparison.OrdinalIgnoreCase)) {
+                var result = await Task.Run(() => new { iconPng = icon.Value, details = new PlaybackDetails {
+                    title = "测试曲目", artist = "测试艺人", playing = true,
+                    coverJpeg = cover.Read("qa-tone", MediaArtwork.TestCover),
+                    positionMs = Math.Min(180000, 24000 + (long)(DateTime.UtcNow - captureStarted).TotalMilliseconds), durationMs = 180000
+                }});
+                return captureGeneration == generation ? result : null;
+            }
+#endif
+            var sample = await Task.Run(() => new { iconPng = icon.Value, details = MediaPlayback.Read(pid, player, cover) });
+            return captureGeneration == generation ? sample : null;
         }
 
         private void StopCapture() {
             Interlocked.Increment(ref captureGeneration);
+            capturePid = 0;
+            capturePlayer = null;
+            captureIcon = null;
+            captureCover = null;
             if (capture != null) {
                 captureStopped = capture.Stopped;
                 capture.Dispose();

@@ -27,7 +27,16 @@ export type RoomRules = { channelAdmin?: boolean; listenUntil?: number; micUntil
 export type MemberAction = 'listen' | 'mic' | 'chat' | 'channel-admin' | 'recursive-admin';
 export type Identity = { id: string; name: string; username: string; bio: string; admin?: boolean; role?: MemberRole };
 export type Account = { user: Identity; workspace: { name: string; channels: Channel[] } };
-export type Presence = { id: string; userId?: string; name: string; mic: boolean; music: boolean; role?: MemberRole; rules?: RoomRules };
+export type PlaybackDetails = {
+  title: string; artist?: string | null; playing?: boolean | null;
+  positionMs?: number | null; durationMs?: number | null; rate?: number | null;
+};
+export type AccompanimentArtwork = { iconPng?: string | null; coverJpeg?: string | null };
+export type AccompanimentArtworkRef = { channelId: string; memberId: string; trackId: string; artworkId: string };
+export type TimedPlayback = { details: PlaybackDetails; observedAt: number };
+export type Presence = { id: string; userId?: string; name: string; mic: boolean; music: boolean; role?: MemberRole; rules?: RoomRules;
+  accompaniment?: { trackId: string; details?: PlaybackDetails; artworkId?: string };
+};
 export type DirectoryMember = { id: string; name: string; role: MemberRole; online: boolean; managedChannels?: string[]; conversationId?: string };
 export type Workspace = { name: string; admin: boolean; role?: MemberRole; managedChannels?: string[]; channels: Channel[];
   groups?: ChannelGroup[]; people?: DirectoryMember[]; presence: Record<string, Presence[]>; presenceUnavailable: string[] };
