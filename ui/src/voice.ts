@@ -2,8 +2,8 @@ import {
   ConnectionQuality, ConnectionState, LocalAudioTrack, LogLevel, Participant, RemoteAudioTrack,
   Room, RoomEvent, Track, setLogLevel,
 } from 'livekit-client';
-import { call, initialPreferences, message, subscribe } from './native';
-import type { Channel, MemberRole, Preferences, RoomRules, VoiceTicket } from './native';
+import { call, initialPreferences, message, NativeError, subscribe } from './native';
+import type { AccompanimentArtwork, AccompanimentArtworkRef, Channel, MemberRole, PlaybackDetails, Preferences, RoomRules, TimedPlayback, VoiceTicket } from './native';
 import { MicrophoneNoiseProcessor, microphoneOptions } from './microphone';
 import { createAccompanimentAnalyser } from './accompanimentSpectrum';
 import { playNotification } from './notifications';
@@ -12,20 +12,30 @@ import type { NotificationCue } from './notifications';
 setLogLevel(LogLevel.silent);
 
 export type AudioApp = { pid: number; name: string; executable: string; active: boolean };
-export type Member = { id: string; userId?: string; name: string; self: boolean; speaking: boolean; mic: boolean; music: boolean; quality: string; volume: number; role?: MemberRole; rules?: RoomRules };
+export type Member = { id: string; userId?: string; name: string; self: boolean; speaking: boolean; mic: boolean; music: boolean; quality: string; volume: number;
+  role?: MemberRole; rules?: RoomRules; accompanimentTrackId?: string; accompanimentSource?: string; playback?: TimedPlayback;
+  accompanimentArtworkRef?: AccompanimentArtworkRef;
+};
 export type VoiceState = {
   status: 'idle' | 'joining' | 'connected' | 'reconnecting';
   channelId: string | null; members: Member[]; since: number | null;
   mic: boolean; microphoneMissing: boolean; deafened: boolean; quality: string; error: string;
-  playbackBlocked: boolean; sharing: string | null; musicVolume: number; shareLevel: number; musicBusy: boolean;
+  playbackBlocked: boolean; sharing: string | null; playback: TimedPlayback | null; artwork: AccompanimentArtwork | null;
+  musicVolume: number; shareLevel: number; musicBusy: boolean;
 };
 const blank = (): VoiceState => ({
   status: 'idle', channelId: null, members: [], since: null, mic: false, microphoneMissing: false, deafened: false, quality: 'unknown',
-  error: '', playbackBlocked: false, sharing: null, musicVolume: 50, shareLevel: 75, musicBusy: false,
+  error: '', playbackBlocked: false, sharing: null, playback: null, artwork: null, musicVolume: 50, shareLevel: 75, musicBusy: false,
 });
 
 type AudioEntry = { track: RemoteAudioTrack; element: HTMLMediaElement; identity: string; music: boolean };
-type Share = { context: AudioContext; node: AudioWorkletNode; analyser: AnalyserNode; track: LocalAudioTrack | null; label: string; remove: () => void };
+type Share = { context: AudioContext; node: AudioWorkletNode; analyser: AnalyserNode; track: LocalAudioTrack | null; remove: () => void; detailsTimer?: number };
+type PlaybackSample = { iconPng?: string | null; details?: (PlaybackDetails & Pick<AccompanimentArtwork, 'coverJpeg'>) | null };
+const accompanimentPrefix = 'accompaniment:';
+
+function sourceLabel(name: string) {
+  return Array.from(name.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ').trim()).slice(0, 72).join('');
+}
 
 export class VoiceEngine {
   private room: Room | null = null;
@@ -387,9 +397,13 @@ export class VoiceEngine {
     const rows: Member[] = [room.localParticipant, ...room.remoteParticipants.values()].map((p: Participant) => {
       const mic = p.getTrackPublication(Track.Source.Microphone);
       const music = p.getTrackPublication(Track.Source.ScreenShareAudio);
+      const activeMusic = music && !music.isMuted ? music : null;
       return {
         id: p.identity, name: (p.name || p.identity).slice(0, 64), self: p === room.localParticipant,
-        speaking: Boolean(p.isSpeaking && mic && !mic.isMuted), mic: Boolean(mic && !mic.isMuted), music: Boolean(music && !music.isMuted),
+        speaking: Boolean(p.isSpeaking && mic && !mic.isMuted), mic: Boolean(mic && !mic.isMuted), music: Boolean(activeMusic),
+        accompanimentTrackId: activeMusic?.trackSid,
+        accompanimentSource: activeMusic?.trackName.startsWith(accompanimentPrefix)
+          ? sourceLabel(activeMusic.trackName.slice(accompanimentPrefix.length)) : undefined,
         quality: p.connectionQuality || ConnectionQuality.Unknown, volume: this.volume.get(p.identity) ?? 100,
       };
     });
@@ -440,14 +454,14 @@ export class VoiceEngine {
         }
         node.port.postMessage({ samples }, [samples.buffer]);
       });
-      share = { context, node, analyser, track: null, label: app.name, remove };
+      share = { context, node, analyser, track: null, remove };
       this.share = share;
-      await call('accompaniment.start', { pid: app.pid });
+      const { musicPlayer } = await call<{ musicPlayer: boolean }>('accompaniment.start', { pid: app.pid });
       if (epoch !== this.shareEpoch || this.room !== room || this.share !== share) return;
       track = new LocalAudioTrack(dest.stream.getAudioTracks()[0], undefined, true);
       share.track = track;
       await room.localParticipant.publishTrack(track, {
-        source: Track.Source.ScreenShareAudio, name: 'accompaniment', audioPreset: { maxBitrate: 48000 },
+        source: Track.Source.ScreenShareAudio, name: accompanimentPrefix + sourceLabel(app.name), audioPreset: { maxBitrate: 48000 },
         forceStereo: false, red: false, dtx: true,
       });
       if (epoch !== this.shareEpoch || this.room !== room || this.share !== share) {
@@ -456,6 +470,7 @@ export class VoiceEngine {
       this.update({ sharing: app.name });
       this.resolveShareConflict();
       this.refresh();
+      if (this.share === share) this.watchPlayback(room, share, musicPlayer);
     } catch (error) {
       if (epoch === this.shareEpoch) {
         await this.stopShare(room);
@@ -466,11 +481,50 @@ export class VoiceEngine {
       if (epoch === this.shareEpoch) this.update({ musicBusy: false });
     }
   }
+  private watchPlayback(room: Room, share: Share, musicPlayer: boolean) {
+    let relayAvailable = true;
+    let reporting = false;
+    let nonMusicSample: PlaybackSample | null = null;
+    let reported: { trackId: string; artwork: AccompanimentArtwork; title?: string; artist?: string | null } | undefined;
+    const poll = async () => {
+      try {
+        const sample = nonMusicSample ?? await call<PlaybackSample | null>('accompaniment.details');
+        if (share !== this.share) return;
+        if (!musicPlayer) nonMusicSample = sample;
+        const metadata: PlaybackDetails & Pick<AccompanimentArtwork, 'coverJpeg'> = sample?.details ?? { title: '' };
+        const { coverJpeg, ...fields } = metadata;
+        const details = fields.title ? fields : null;
+        const artwork = { iconPng: sample?.iconPng ?? null, coverJpeg: coverJpeg ?? null };
+        const observedAt = Date.now();
+        this.update({ playback: details ? { details, observedAt } : null, artwork });
+        const track = room.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio);
+        if (!relayAvailable || reporting || this.state.status !== 'connected' ||
+            !this.leaseId || !track || track.track !== share.track || track.isMuted) return;
+        if (!details && !artwork.iconPng && reported?.trackId !== track.trackSid) return;
+        const next = { trackId: track.trackSid, artwork, title: details?.title, artist: details?.artist };
+        const sendArtwork = reported?.trackId !== next.trackId || reported.title !== next.title || reported.artist !== next.artist ||
+          reported.artwork.iconPng !== artwork.iconPng || reported.artwork.coverJpeg !== artwork.coverJpeg;
+        reporting = true;
+        void call('accompaniment.status', { leaseId: this.leaseId, trackId: track.trackSid, details, artwork: sendArtwork ? artwork : null })
+          .then(() => { reported = next; })
+          .catch(error => { if (error instanceof NativeError && error.code === 'not_found') relayAvailable = false; })
+          .finally(() => { reporting = false; });
+      } catch {
+        if (share === this.share) this.update({ playback: null });
+      } finally {
+        if (share === this.share && (musicPlayer || relayAvailable && nonMusicSample?.iconPng)) {
+          share.detailsTimer = window.setTimeout(poll, musicPlayer ? 1800 : 5000);
+        }
+      }
+    };
+    void poll();
+  }
   async stopShare(room = this.room) {
     const epoch = ++this.shareEpoch;
     const old = this.share;
     this.share = null;
     if (old) {
+      window.clearTimeout(old.detailsTimer);
       const stopped = call('accompaniment.stop').catch(() => {});
       old.remove();
       if (old.track) {
@@ -482,7 +536,9 @@ export class VoiceEngine {
       await old.context.close().catch(() => {});
       await stopped;
     }
-    if (epoch === this.shareEpoch && (this.state.sharing || this.state.musicBusy)) this.update({ sharing: null, musicBusy: false });
+    if (epoch === this.shareEpoch && (this.state.sharing || this.state.musicBusy)) {
+      this.update({ sharing: null, playback: null, artwork: null, musicBusy: false });
+    }
   }
   private hasRemoteMusic() { return [...this.incoming.values()].some(t => t.music); }
   private resolveShareConflict() {

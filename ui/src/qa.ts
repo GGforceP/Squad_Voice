@@ -429,6 +429,14 @@ async function accompanimentSpectrumQA() {
   textarea.blur();
   await pointer(4, 4);
   await until(() => opacity(spectrum) > .98 && opacity(entry) < .02 && accompanimentLevel() > .2, 7500);
+  const glow = spectrum.querySelector('.spectrum-mid')!;
+  const heights: number[] = [];
+  for (let i = 0; i < 20; i++) {
+    heights.push(new DOMMatrixReadOnly(getComputedStyle(glow).transform).d);
+    await delay(35);
+  }
+  if (Math.max(...heights) - Math.min(...heights) < .09)
+    throw new Error('accompaniment spectrum did not follow the test tone amplitude');
   const area = spectrum.getBoundingClientRect();
   const panelStyle = getComputedStyle(spectrum);
   const room = spectrum.closest('.room')!;
@@ -461,6 +469,47 @@ async function accompanimentSpectrumQA() {
   await until(() => opacity(spectrum) > .98);
   if (Math.abs(area.height - spectrum.getBoundingClientRect().height) > .5)
     throw new Error('the accompaniment view changed the composer height');
+}
+
+async function inspectAccompaniment(test: 'music-open' | 'peer-accompaniment', source: string, music: boolean) {
+  const trigger = await until(() => {
+    const button = get<HTMLButtonElement>(test);
+    if (!button || document.querySelector('dialog[open]')) return null;
+    const rect = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)) ? button : null;
+  });
+  const bounds = trigger.getBoundingClientRect();
+  const moveToButton = () => call('qa.mouse-move', { x: Math.round(bounds.left + bounds.width / 2), y: Math.round(bounds.top + bounds.height / 2) });
+  await moveToButton();
+  const popup = await until(async () => {
+    const panel = get('accompaniment-details');
+    if (!panel) await moveToButton();
+    return panel?.textContent?.includes(source) && (!music || panel.textContent.includes('测试曲目')) ? panel : null;
+  }, 9500).catch(() => { throw new Error('the accompaniment tooltip did not show ' + source); });
+  const progress = popup.querySelector('progress');
+  const readyImage = (id: string) => (get<HTMLImageElement>(id)?.naturalWidth ?? 0) > 0;
+  if (music || test === 'music-open') {
+    await until(() => readyImage('accompaniment-app-icon'), 5000)
+      .catch(() => { throw new Error('the app icon did not load for ' + source); });
+  }
+  if (music) {
+    if (!popup.textContent?.includes('测试艺人') || !progress || progress.max !== 180000 || progress.value < 24000)
+      throw new Error('accompaniment details are missing the artist or timeline');
+    const position = progress.value;
+    await until(() => progress.value >= position + 600, 3500);
+    await until(() => readyImage('accompaniment-cover'), 5000);
+  } else if (progress || popup.querySelector('.accompaniment-track')) {
+    throw new Error('a non-music app exposed track details');
+  }
+  if (document.querySelector('dialog[open]')) throw new Error('hover opened a dialog instead of the accompaniment tooltip');
+  if (test === 'music-open' && music) await capture('accompaniment-details.png');
+  if (test === 'peer-accompaniment') trigger.click();
+  await call('qa.mouse-move', { x: 4, y: 4 });
+  if (test === 'peer-accompaniment') {
+    if (!get('accompaniment-details') || trigger.getAttribute('aria-expanded') !== 'true') throw new Error('remote note did not pin its tooltip');
+    trigger.click();
+  }
+  await until(() => !get('accompaniment-details'));
 }
 
 async function startIsolated(executable: string, wanted: number, excluded: number) {
@@ -800,10 +849,13 @@ async function run(input: Input) {
       await capture('accompaniment.png');
       closeModal();
       stage = 'reactive accompaniment indicators and composer switching';
-      await accompanimentSpectrumQA();
+      if (input.accountEndpoints) await accompanimentSpectrumQA();
+      else await until(() => accompanimentLevel() > .2, 7500);
       spectrumVerified = true;
       await capture('voice-room.png');
-      await delay(3200);
+      stage = 'local accompaniment details and live progress';
+      await inspectAccompaniment('music-open', 'SquadToneA', true);
+      await delay(4300);
       stage = 'restart the same accompaniment process';
       await click('music-open');
       const sameProcessRestarts = [];
@@ -818,6 +870,11 @@ async function run(input: Input) {
       await until(() => !get('music-stop'));
       const sourceB = await startIsolated('SquadToneB.exe', 1390, 540);
       if (!(await stats()).mic) throw new Error('switching accompaniment disabled microphone');
+      stage = 'local accompaniment from a non-music app';
+      closeModal();
+      await inspectAccompaniment('music-open', 'SquadToneB', false);
+      await delay(2200);
+      await click('music-open');
       stage = 'switch back to the original process';
       await click('music-stop');
       await until(() => !get('music-stop'));
@@ -838,6 +895,8 @@ async function run(input: Input) {
       await until(() => accompanimentLevel() > .2, 10000);
       spectrumVerified = true;
       if (input.number === 2) {
+        stage = input.accountEndpoints ? 'received accompaniment metadata and click to pin' : 'legacy server displays accompaniment source';
+        await inspectAccompaniment('peer-accompaniment', 'SquadToneA', Boolean(input.accountEndpoints));
         await click('deafen');
         await until(async () => {
           const report = await stats();

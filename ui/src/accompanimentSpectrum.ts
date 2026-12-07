@@ -10,9 +10,9 @@ const bands = [
 export function createAccompanimentAnalyser(context: AudioContext) {
   const analyser = context.createAnalyser();
   analyser.fftSize = 2048;
-  analyser.minDecibels = -85;
-  analyser.maxDecibels = -20;
-  analyser.smoothingTimeConstant = .72;
+  analyser.minDecibels = -78;
+  analyser.maxDecibels = -10;
+  analyser.smoothingTimeConstant = .39;
   return analyser;
 }
 
@@ -23,7 +23,7 @@ function bandEnergy(frequencies: Uint8Array, start: number, end: number) {
     peak = Math.max(peak, value);
     total += value * value;
   }
-  return (peak * .65 + Math.sqrt(total / (end - start)) * .35) / 255;
+  return Math.pow((peak * .72 + Math.sqrt(total / (end - start)) * .28) / 255, 1.3);
 }
 
 export function useAccompanimentSpectrum(root: RefObject<HTMLElement | null>, source: AnalyserNode | MediaStreamTrack | null) {
@@ -60,14 +60,23 @@ export function useAccompanimentSpectrum(root: RefObject<HTMLElement | null>, so
         property: band.property,
         start: Math.max(1, Math.ceil(band.lower / binWidth)),
         end: Math.min(frequencies.length, Math.ceil(band.upper / binWidth)),
+        previous: 0,
+        rendered: '',
       }));
       const timer = window.setInterval(() => {
         analyser.getByteFrequencyData(frequencies);
-        for (const { property, start, end } of ranges) {
+        for (const band of ranges) {
+          const { property, start, end } = band;
           const level = end > start ? bandEnergy(frequencies, start, end) : 0;
-          element.style.setProperty(property, level.toFixed(2));
+          const attack = Math.max(0, level - band.previous);
+          band.previous = level;
+          const rendered = Math.min(1, level + attack * .8).toFixed(2);
+          if (rendered !== band.rendered) {
+            band.rendered = rendered;
+            element.style.setProperty(property, rendered);
+          }
         }
-      }, 50);
+      }, 33);
       stop = () => {
         window.clearInterval(timer);
         bands.forEach(band => element.style.removeProperty(band.property));

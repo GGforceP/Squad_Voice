@@ -22,13 +22,14 @@ type session struct {
 }
 
 type lease struct {
-	Identity string
-	UserID   string
-	Session  tokenKey
-	Channel  string
-	Room     string
-	Until    time.Time
-	Cancel   context.CancelFunc
+	Identity      string
+	UserID        string
+	Session       tokenKey
+	Channel       string
+	Room          string
+	Until         time.Time
+	Cancel        context.CancelFunc
+	Accompaniment *accompanimentReport
 }
 
 type attempt struct {
@@ -129,6 +130,9 @@ func (s *service) servePublic(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/workspace":
 		s.workspace(w, r, key)
 		return
+	case "/api/v1/voice/accompaniment-artwork":
+		s.readAccompanimentArtwork(w, r, key)
+		return
 	case "/api/v1/chat/watch":
 		s.chatWatch(w, r, key)
 		return
@@ -163,6 +167,8 @@ func (s *service) servePublic(w http.ResponseWriter, r *http.Request) {
 		s.password(w, r, current)
 	case "/api/v1/voice/join":
 		s.join(w, r, key, current)
+	case "/api/v1/voice/accompaniment":
+		s.reportAccompaniment(w, r, key)
 	case "/api/v1/voice/leave":
 		var body struct {
 			Lease string `json:"leaseId"`

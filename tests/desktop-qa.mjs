@@ -132,7 +132,8 @@ try {
   if (expectMusic) {
     const fx = join(process.env.WINDIR, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
     const tone = join(out, 'SquadToneA.exe');
-    const compiled = spawnSync(fx, ['/nologo','/target:winexe','/platform:x64','/out:' + tone, fileURLToPath(new URL('./Tone.cs', import.meta.url))], { windowsHide: true, encoding: 'utf8' });
+    const compiled = spawnSync(fx, ['/nologo','/target:winexe','/platform:x64','/out:' + tone,
+      '/win32icon:' + join(stage, 'SquadVoice.ico'), fileURLToPath(new URL('./Tone.cs', import.meta.url))], { windowsHide: true, encoding: 'utf8' });
     if (compiled.status !== 0) throw new Error('Synthetic audio compile failed: ' + compiled.stdout);
     await copyFile(tone, join(out, 'SquadToneB.exe'));
     launch(tone, ['540']);
