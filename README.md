@@ -54,45 +54,46 @@ Squad Voice 源码采用 MIT 许可证。你可以把服务端部署在自己的
 5. 持久化频道及双人私信的文字和图片，按页同步历史，超出配额时优先清理最早的图片。
 6. 管理员删除消息后同步给客户端，支持可选的签名安装包分发。
 
-### 界面截图
+### 界面截图 · Windows v0.7.0
 
-**开黑大厅** · 五人通话与频道聊天同屏，上下分隔线可拖动。右栏显示成员头像、管理标识和麦克风状态。
+**开黑大厅** · 左侧切换大频道和子频道，中间查看频道聊天，右侧查看通话成员。拖动分隔线可调节子频道、聊天和成员栏的宽度。
 
-<a href="assets/readme/03-voice-chat.png"><img src="assets/readme/03-voice-chat.png" alt="开黑大厅内的五人语音、带管理标识的成员列表和文字图片聊天" width="100%"></a>
+<a href="assets/readme/03-voice-chat.png"><img src="assets/readme/03-voice-chat.png" alt="开黑大厅的四列界面，中央显示聊天，右侧显示五位通话成员" width="100%"></a>
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="assets/readme/01-login.png"><img src="assets/readme/01-login.png" alt="Squad Voice 登录页面" width="480"></a>
-      <br><strong>登录</strong> · 填写房主分配的账号，可记住登录信息。
+      <a href="assets/readme/01-login.png"><img src="assets/readme/01-login.png" alt="Squad Voice v0.7.0 登录页面" width="480"></a>
+      <br><strong>登录</strong> · 选择接入地址后，使用房主分配的账号登录。可记住登录信息。
     </td>
     <td width="50%" valign="top">
-      <a href="assets/readme/02-channel-preview.png"><img src="assets/readme/02-channel-preview.png" alt="加入语音前预览开黑大厅的在线成员" width="480"></a>
-      <br><strong>频道预览</strong> · 加入前查看在线成员和语音状态。
+      <a href="assets/readme/02-channel-preview.png"><img src="assets/readme/02-channel-preview.png" alt="加入语音前查看开黑大厅当前的通话成员" width="480"></a>
+      <br><strong>频道预览</strong> · 加入前查看当前通话成员。加入后可打开频道聊天。
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="assets/readme/04-audio-settings.png"><img src="assets/readme/04-audio-settings.png" alt="音频设置中的麦克风、扬声器、降噪和音质选项" width="480"></a>
-      <br><strong>音频设置</strong> · 选择设备、测试麦克风，调节音质和语音处理。
+      <br><strong>音频设置</strong> · 选择设备、试听麦克风，调整语音码率、增强降噪和回声消除。
     </td>
     <td width="50%" valign="top">
       <a href="assets/readme/05-cache.png"><img src="assets/readme/05-cache.png" alt="缓存管理中的磁盘用量、加密开关和迁移按钮" width="480"></a>
-      <br><strong>缓存管理</strong> · 查看磁盘用量，调整加密、迁移或清除缓存。
+      <br><strong>缓存管理</strong> · 从左下角打开，查看用量、切换加密、迁移目录或清理缓存。
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="assets/readme/06-update.png"><img src="assets/readme/06-update.png" alt="客户端检查更新对话框，当前版本为 0.5.0" width="480"></a>
+      <a href="assets/readme/06-update.png"><img src="assets/readme/06-update.png" alt="检查更新对话框显示当前版本 0.7.0，暂无可下载的新版本" width="480"></a>
+      <br><strong>检查更新</strong> · 从音频设置底部检查版本。启用签名分发时，可从连接的服务端获取更新。
     </td>
-    <td width="50%" valign="middle">
-      <strong>检查更新</strong><br>
-      在音频设置中打开检查更新。启用签名分发时，客户端从连接的服务端查询可用版本。
+    <td width="50%" valign="top">
+      <a href="assets/readme/07-accompaniment-details.png"><img src="assets/readme/07-accompaniment-details.png" alt="点击成员旁的音符后显示伴奏来源、歌曲封面、艺人和播放进度" width="480"></a>
+      <br><strong>伴奏详情</strong> · 悬停或点击成员旁的音符，可查看来源软件和播放器提供的曲名、封面与进度。
     </td>
   </tr>
 </table>
 
-截图使用 v0.5.0 客户端和五个演示账号。点击任一张图查看 1920 × 1080 原图。
+截图使用演示账号与曲目。点击任一张图查看原图。
 
 <a name="client"></a>
 
@@ -353,4 +354,4 @@ docker compose -f compose.yaml -f compose.build.yaml --profile public build
 
 ---
 
-<p align="center"><sub>Powered by Codex</sub></p>
+<p align="center"><sub>powerd by codex &amp; deepseek</sub></p>
