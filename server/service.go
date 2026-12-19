@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -54,6 +55,7 @@ type service struct {
 	uploads   chan struct{}
 	ownerName string
 	updates   *releaseSource
+	console   *panel
 }
 
 func newService(path string, g geoData, m *media, voiceURL string) (*service, error) {
@@ -64,6 +66,12 @@ func newServiceWithQuota(path string, g geoData, m *media, voiceURL string, quot
 	s, err := loadState(path)
 	if err != nil {
 		return nil, err
+	}
+	if s.Console != nil {
+		if s.Console.Quota > 8796093022207 {
+			return nil, errors.New("invalid image quota")
+		}
+		quota = s.Console.Quota << 20
 	}
 	chat, err := openChat(filepath.Join(filepath.Dir(path), "mediacache"), quota, s)
 	if err != nil {
@@ -77,8 +85,16 @@ func newServiceWithQuota(path string, g geoData, m *media, voiceURL string, quot
 }
 
 func (s *service) commit(next state) error {
+	if s.console != nil && next.Console == s.state.Console && next.Console != nil && !s.console.viaPanel {
+		c := *next.Console
+		c.Revision++
+		next.Console = &c
+	}
 	if err := writeFile(s.path, next, 0600); err != nil {
 		return err
+	}
+	if s.console != nil && changedOwner(s.state.Accounts[s.ownerName], next.Accounts[s.ownerName]) {
+		clear(s.console.sessionsWeb)
 	}
 	s.state = next
 	return nil
@@ -111,6 +127,10 @@ func (s *service) servePublic(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if !s.geo.allows(ip) {
 		failure(w, http.StatusForbidden, "region_not_allowed")
+		return
+	}
+	if s.console != nil && (r.URL.Path == "/" || r.URL.Path == "/admin" || strings.HasPrefix(r.URL.Path, "/admin/")) {
+		s.console.serve(w, r, ip.Unmap())
 		return
 	}
 	if r.Method == http.MethodGet && (r.URL.Path == "/rtc" || r.URL.Path == "/rtc/validate" || r.URL.Path == "/rtc/v1") {

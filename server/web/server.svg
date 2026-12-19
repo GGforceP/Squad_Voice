@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 276" fill="none">
+<defs>
+ <pattern id="grid" width="78" height="39" patternUnits="userSpaceOnUse"><path d="M0 0L78 39M78 0L0 39" stroke="#6fcfbf" stroke-opacity=".14" stroke-width=".75"/></pattern>
+ <radialGradient id="halo"><stop stop-color="#2affd6" stop-opacity=".22"/><stop offset="1" stop-color="#3cffde" stop-opacity="0"/></radialGradient>
+ <linearGradient id="front"><stop stop-color="#123742"/><stop offset=".05" stop-color="#205960"/><stop offset=".23" stop-color="#19434d"/><stop offset=".95" stop-color="#0a212e"/><stop offset="1" stop-color="#144951"/></linearGradient>
+ <linearGradient id="right"><stop stop-color="#126167"/><stop offset=".07" stop-color="#112f39"/><stop offset=".9" stop-color="#0e2e3a"/><stop offset="1" stop-color="#2d7774"/></linearGradient>
+ <linearGradient id="cap" x2=".75" y2=".95"><stop stop-color="#62d9bc"/><stop offset=".3" stop-color="#247c7c"/><stop offset=".79" stop-color="#16434f"/><stop offset="1" stop-color="#0e343f"/></linearGradient>
+ <linearGradient id="rim"><stop stop-color="#36b4a6"/><stop offset=".44" stop-color="#bcffed"/><stop offset="1" stop-color="#38c4b3"/></linearGradient>
+ <linearGradient id="trace"><stop stop-color="#2c7779" stop-opacity="0"/><stop offset=".6" stop-color="#45d2bf"/><stop offset="1" stop-color="#67ffe0"/></linearGradient>
+ <filter id="shine" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="3.8"/></filter>
+ <path id="cover" d="M-110 4Q-118 0-110-4L-8-55Q0-59 8-55L110-4Q118 0 110 4L8 55Q0 59-8 55Z"/>
+ <g id="dot"><circle r="8" fill="#46fada" opacity=".45" filter="url(#shine)"/><circle r="2.9" fill="#84ffe3"/><circle r="1.5" fill="#d7fff8"/></g>
+ <g id="unit">
+  <use href="#cover" y="28" fill="#091d26" stroke="#3b8589"/>
+  <path d="M-114 0v27q0 4 6 7l100 50Q-4 86 0 86V56Z" fill="url(#front)" stroke="#4faaa6" stroke-width=".85"/>
+  <path d="M114 0v27q0 4-6 7L8 84Q4 86 0 86V56Z" fill="url(#right)" stroke="#538786" stroke-width=".85"/>
+  <use href="#cover" fill="url(#cap)" stroke="url(#rim)" stroke-width="1.5"/>
+  <g transform="translate(-101,22) skewY(26.56)"><rect x="0" y="-2" width="40" height="5" rx="2.5" fill="#06232a"/><rect x="1" y="-1" width="27" height="3" rx="1.5" fill="#7bffdb"/><rect y="-2" width="27" height="4" fill="#43ffcd" filter="url(#shine)"/>
+  <g stroke="#56808a" stroke-width="2"><path d="M61-3v8m4-8v8m4-8v8m4-8v8m4-8v8m4-8v8m4-8v8"/></g></g>
+  <g stroke-linecap="round" transform="translate(12,66) skewY(-26.56)" stroke-width="3"><path d="M4-4V4m6-8V4m6-8V4m6-8V4m6-8V4m6-8V4m6-8V4m6-8V4m6-8V4" stroke="#23525c"/><path d="M76 0h1m6 0h1m6 0h1" stroke="#70f7ce"/></g>
+ </g>
+</defs>
+<rect width="620" height="276" fill="url(#grid)"/>
+<ellipse cx="358" cy="163" rx="260" ry="180" fill="url(#halo)"/>
+<g stroke="#40ac9e" stroke-opacity=".52" stroke-width="1">
+<path d="M0 86l99 49 55-27 71 35 145 1M100 245l96-48 39 19 90-45M364 170l143 71 77-39 64 32M443 171l121-60 56 28M456 155l45-22V92l110-55M275 156L66 51H10M452 184l84-42 107 54"/>
+<path d="M483 112l56-28v-32l81-41M309 88L146 6M261 170L134 234H87L0 277M375 178l197 98M342 177L144 277" stroke-dasharray="4 4"/></g>
+<path d="M40 177L120 137l40 20h40l91-45" stroke="url(#trace)" stroke-width="1.3"/>
+<path d="M399 151l97 49 66-33" stroke="url(#trace)"/>
+<g transform="translate(361,158)">
+ <use href="#cover" transform="scale(1.5)" stroke="#428988" stroke-dasharray="5 4"/>
+ <use href="#cover" transform="scale(1.29)" stroke="#59c7b0" stroke-width=".7" fill="#15363f" opacity=".8"/>
+ <use href="#cover" transform="scale(1.16)" stroke="#77e4d3" fill="#0e202b"/>
+ <use href="#cover" transform="scale(1.04)" fill="#3cffd2" filter="url(#shine)" opacity=".7"/>
+</g>
+<g transform="translate(361 70)">
+ <use href="#unit" y="76"/><use href="#unit" y="38"/><use href="#unit"/>
+ <use href="#cover" transform="scale(.89)" stroke="#a4ffee" opacity=".46"/>
+ <g transform="matrix(1 .5 -1 .5 0 0)" stroke="#aeffea" stroke-width="5.6" stroke-linecap="round">
+ <path d="M-26-4v8m10-18v28m10-36v44M5-9V9M16-17v34M26-4v8"/>
+ </g>
+</g>
+<use href="#dot" x="200" y="157"/><use href="#dot" x="140" y="88"/><use href="#dot" x="235" y="216"/><use href="#dot" x="539" y="52"/><use href="#dot" x="562" y="167"/><use href="#dot" x="507" y="241"/><use href="#dot" x="414" y="228"/>
+</svg>

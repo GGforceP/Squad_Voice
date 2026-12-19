@@ -5,6 +5,7 @@ FROM ${GO_IMAGE} AS build
 WORKDIR /src
 COPY server/ ./
 COPY LICENSE /out/licenses/SquadVoice.txt
+COPY server/web/LICENSE-lucide.txt /out/licenses/Lucide.txt
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     set -eu; \
     if [ ! -d vendor ]; then go mod vendor; fi; \

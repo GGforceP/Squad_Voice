@@ -57,6 +57,7 @@ type channelGroup struct {
 }
 
 type state struct {
+	Console   *consoleConfig                  `json:"console,omitempty"`
 	Version   int                             `json:"version"`
 	Workspace string                          `json:"workspace"`
 	Accounts  map[string]account              `json:"accounts"`

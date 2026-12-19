@@ -131,6 +131,10 @@ Windows「文档」里的 `Squad Voice` 文件夹保存安装位置、版本和�
 
 <a name="server"></a>
 
+## 服务端 Web 管理台
+
+当前源码版提供 `https://<接入地址>/admin/`，沿用现有总管理账号和 HTTPS 入口。可管理成员与授权、频道、图片容量、签名客户端版本及操作记录。已有部署请先阅读[管理台升级说明](server/README.md#https-管理台)，备份后从当前源码构建 backend。下方 v0.7.0 预构建镜像早于管理台功能。
+
 ## 🐳 安装与使用 · Docker 服务端
 
 服务端适用于可对外提供 HTTPS 与 WebRTC 的 Linux x86-64 主机。`backend` 负责账号、频道和聊天，`media` 负责通话及伴奏，`edge` 负责 HTTPS、WSS 和证书续期。
@@ -154,7 +158,7 @@ cd Squad_Voice/server
 cp .env.example .env
 ~~~
 
-用实际域名、公网 IPv4 和房主登录名替换示例值。采用域名和 0.5.0 发布镜像的配置如下。
+用实际域名、公网 IPv4 和房主登录名替换示例值。以下示例使用与 Windows v0.7.0 客户端配套的 0.7.0 服务端镜像。队友要看到同步的曲名、艺人、封面和播放进度，服务端也需要运行 0.7.0；具体显示哪些字段取决于播放器提供的信息。已有部署请先按[服务端升级与备份说明](https://github.com/GGforceP/Squad_Voice/blob/v0.7.0/server/README.md)备份，再升级。
 
 ~~~dotenv
 SQUADVOICE_HOST=voice.example.invalid
@@ -162,7 +166,7 @@ SQUADVOICE_PUBLIC_IPV4=203.0.113.10
 SQUADVOICE_OWNER=captain
 SQUADVOICE_ACME_PROFILE=tlsserver
 SQUADVOICE_IMAGE_PREFIX=ghcr.io/ggforcep/squad_voice
-SQUADVOICE_IMAGE_TAG=0.5.0
+SQUADVOICE_IMAGE_TAG=0.7.0
 cachesize=10240
 ClientUdtCHK=false
 ~~~
@@ -204,7 +208,7 @@ docker compose exec backend /squadvoice admin account list
 | `cachesize` | `10240`，单位 MiB，约 10 GiB | 服务端聊天图片的容量上限。达到上限时优先清理最早的图片，保留文字和消息记录。设为 `0` 时不接受非空图片。 |
 | `ClientUdtCHK` | `false` | 设为 `true` 时启用自托管签名更新，同时加载更新挂载和发布公钥。 |
 | `SQUADVOICE_IMAGE_PREFIX` | 本地构建用 `squadvoice` | 使用发布镜像时填 `ghcr.io/ggforcep/squad_voice`。 |
-| `SQUADVOICE_IMAGE_TAG` | 本地构建用 `local` | 使用发布镜像时固定到版本号，例如 `0.5.0`。 |
+| `SQUADVOICE_IMAGE_TAG` | 本地构建用 `local` | 使用发布镜像时固定到对应版本，例如 `0.7.0`。 |
 | `SQUADVOICE_APT_MIRROR` | `deb.debian.org` | 从源码构建媒体与入口镜像时使用的 Debian 软件源。 |
 
 <details>

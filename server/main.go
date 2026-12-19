@@ -66,6 +66,9 @@ func serve(args []string) error {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("ClientUdtCHK"))) {
 	case "", "false":
 	case "true":
+		if svc.state.Console != nil {
+			break
+		}
 		svc.updates, err = openReleaseSource("/Client-Installer", filepath.Join(*config, "update-key.json"))
 		if err != nil {
 			return fmt.Errorf("opening the client installer mount: %w", err)
@@ -73,6 +76,9 @@ func serve(args []string) error {
 		defer svc.updates.root.Close()
 	default:
 		return errors.New("ClientUdtCHK must be true or false")
+	}
+	if err = svc.attachConsole(host, *data, filepath.Join(*config, "update-key.json")); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(*adminPath), 0700); err != nil {
 		return err

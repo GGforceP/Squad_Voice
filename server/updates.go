@@ -86,12 +86,25 @@ func (s *releaseSource) latest() (releaseEnvelope, release, error) {
 func (s *service) clientRelease(w http.ResponseWriter, r *http.Request, key tokenKey) {
 	s.mu.Lock()
 	_, _, authorized := s.authenticated(key)
+	var src *releaseSource
+	var expected *release
+	var openErr error
+	if authorized {
+		src, expected, openErr = s.delivery()
+	}
 	s.mu.Unlock()
+	if openErr != nil {
+		failure(w, 503, "update_unavailable")
+		return
+	}
+	if expected != nil {
+		defer src.root.Close()
+	}
 	if !authorized {
 		failure(w, http.StatusUnauthorized, "session_expired")
 		return
 	}
-	if s.updates == nil {
+	if src == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -102,7 +115,11 @@ func (s *service) clientRelease(w http.ResponseWriter, r *http.Request, key toke
 	if !readBody(w, r, &req) {
 		return
 	}
-	envelope, info, err := s.updates.latest()
+	envelope, info, err := src.latest()
+	if expected != nil && (err != nil || info != *expected) {
+		failure(w, 503, "update_unavailable")
+		return
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -115,7 +132,7 @@ func (s *service) clientRelease(w http.ResponseWriter, r *http.Request, key toke
 		failure(w, http.StatusConflict, "update_changed")
 		return
 	}
-	packageFile, err := s.updates.root.Open(info.File)
+	packageFile, err := src.root.Open(info.File)
 	if err != nil {
 		failure(w, http.StatusServiceUnavailable, "update_unavailable")
 		return
