@@ -30,6 +30,10 @@ type command struct {
 	Channel           *channel      `json:"channel,omitempty"`
 	Group             *channelGroup `json:"group,omitempty"`
 	grantChannelAdmin string
+	setAccess         bool
+	accessRole        role
+	managed           []string
+	changePass        bool
 }
 
 func (s *service) serveAdmin(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +63,7 @@ func (s *service) admin(cmd command) (any, error) {
 			"activeSessions": len(s.sessions), "voiceSlots": len(s.leases), "voiceCapacity": capacity,
 			"regionDataset": s.geo.Month, "ipv4Ranges": len(s.geo.V4), "ipv6Ranges": len(s.geo.V6),
 			"ownerConfigured": s.ownerName != "", "ownerAssigned": s.ownerName != "" && s.state.Accounts[s.ownerName].Enabled,
-			"clientUpdates": s.updates != nil,
+			"clientUpdates": s.updatesEnabled(),
 		}, nil
 	case "account.list":
 		type item struct {
@@ -251,6 +255,32 @@ func (s *service) adminAccount(cmd command) (any, error) {
 			}
 			a.Username, revoke = newName, true
 		}
+	}
+	if cmd.setAccess {
+		if s.globalRole(a) == roleOwner || (cmd.accessRole != roleMember && cmd.accessRole != roleRecursive && cmd.accessRole != roleChannel) {
+			return nil, errors.New("invalid role")
+		}
+		a.Admin = cmd.accessRole == roleRecursive
+		if cmd.accessRole == roleChannel && len(cmd.managed) == 0 {
+			return nil, errors.New("missing channel")
+		}
+		for _, id := range cmd.managed {
+			if _, ok := next.Channels[id]; !ok {
+				return nil, errors.New("unknown channel")
+			}
+		}
+		for id := range next.Channels {
+			rr := next.RoomRules[id][a.ID]
+			rr.Admin = cmd.accessRole == roleChannel && slices.Contains(cmd.managed, id)
+			next.setRoomRules(id, a.ID, rr)
+		}
+	}
+	if cmd.changePass {
+		if !validPassword(cmd.Password) {
+			return nil, errors.New(passwordRequirements)
+		}
+		a.Password = hashPassword(cmd.Password)
+		revoke = true
 	}
 	delete(next.Accounts, name)
 	if cmd.Action != "account.delete" {

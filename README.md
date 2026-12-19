@@ -131,6 +131,10 @@ Windows「文档」里的 `Squad Voice` 文件夹保存安装位置、版本和�
 
 <a name="server"></a>
 
+## 服务端 Web 管理台
+
+当前源码版提供 `https://<接入地址>/admin/`，沿用现有总管理账号和 HTTPS 入口。可管理成员与授权、频道、图片容量、签名客户端版本及操作记录。已有部署请先阅读[管理台升级说明](server/README.md#https-管理台)，备份后从当前源码构建 backend。下方 v0.7.0 预构建镜像早于管理台功能。
+
 ## 🐳 安装与使用 · Docker 服务端
 
 服务端适用于可对外提供 HTTPS 与 WebRTC 的 Linux x86-64 主机。`backend` 负责账号、频道和聊天，`media` 负责通话及伴奏，`edge` 负责 HTTPS、WSS 和证书续期。
